@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { stubImmediateRaf } from "../_test-helpers.js";
 import { useActiveSection } from "../index.js";
 
@@ -36,6 +36,7 @@ describe("useActiveSection", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     document.body.replaceChildren();
   });
 
@@ -53,7 +54,7 @@ describe("useActiveSection", () => {
     expect(result.current).toBeNull();
   });
 
-  it("honours a custom offset", () => {
+  it("honors a custom offset", () => {
     tops.setup = 250;
     const { result } = renderHook(() =>
       useActiveSection(["intro", "setup"], { offset: 300 }),
@@ -70,6 +71,12 @@ describe("useActiveSection", () => {
   it("ignores ids with no element on the page", () => {
     setPageHeight(0);
     const { result } = renderHook(() => useActiveSection(["intro", "missing"]));
+    expect(result.current).toBe("intro");
+  });
+
+  it("keeps the literal id union in its return type", () => {
+    const { result } = renderHook(() => useActiveSection(["intro", "setup"] as const));
+    expectTypeOf(result.current).toEqualTypeOf<"intro" | "setup" | null>();
     expect(result.current).toBe("intro");
   });
 

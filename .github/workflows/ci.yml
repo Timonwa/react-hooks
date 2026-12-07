@@ -1,9 +1,10 @@
 name: CI
 
+# Every check runs before a merge, never after: the main ruleset requires `verify`
+# and an up-to-date branch. The Release workflow dispatches this on its version PR.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # Deny by default; each job grants only what it needs.
 permissions: {}
@@ -13,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The ruleset on main requires this job by name; keep it `verify`.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -21,13 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Changesets needs history to work out what has already been released.
-          fetch-depth: 0
+          persist-credentials: false
 
       - uses: ./.github/actions/setup
 
       - run: pnpm typecheck
       - run: pnpm lint
+      - run: pnpm format:md:check
       - run: pnpm test
       - run: pnpm build
 
@@ -36,3 +38,34 @@ jobs:
       # a real consumer would under every module resolution mode.
       - run: pnpm check:publish
       - run: pnpm check:exports
+
+  # A reminder: a PR that changes published source needs a release note.
+  changeset:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, so the PR can be diffed against the base branch it merges into.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # Changesets counts any changed file in a single-package repo, so gate on the
+      # published source first; tests and test helpers never ship.
+      # An internal-only change passes with `pnpm changeset --empty`.
+      - name: Require a changeset when published source changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --quiet "origin/${BASE_REF}...HEAD" -- src \
+            ':(exclude)src/**/*.test.ts' ':(exclude)src/**/*.test.tsx' \
+            ':(exclude)src/_test-helpers.tsx' ':(exclude)src/next/_test-navigation.ts'; then
+            echo "No published source changed, so no changeset is needed."
+          else
+            pnpm changeset status --since="origin/${BASE_REF}"
+          fi

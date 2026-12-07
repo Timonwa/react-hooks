@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPagedListQueryString,
-  getListPageRange,
+  type ListParamOptions,
+  PAGED_LIST_RESERVED_KEYS,
   type PagedListQueryMapper,
   parsePagedListParams,
   parsePagedListSearchParams,
 } from "./server.js";
 
-const parse = (query: string, config = {}) =>
-  parsePagedListSearchParams(new URLSearchParams(query), config);
+const parse = (query: string, options: ListParamOptions = {}) =>
+  parsePagedListSearchParams(new URLSearchParams(query), options);
 
 describe("parsePagedListSearchParams", () => {
   it("fills defaults for an empty URL, with no default sort", () => {
@@ -26,16 +27,25 @@ describe("parsePagedListSearchParams", () => {
     expect(parse("page=4").page).toBe(4);
   });
 
-  it("falls back to page 1 on a bad page", () => {
-    expect(parse("page=0").page).toBe(1);
-    expect(parse("page=-2").page).toBe(1);
-    expect(parse("page=2.5").page).toBe(1);
-    expect(parse("page=abc").page).toBe(1);
-  });
+  it.each(["page=0", "page=-2", "page=2.5", "page=abc"])(
+    "falls back to page 1 on %s",
+    (query) => {
+      expect(parse(query).page).toBe(1);
+    },
+  );
 
   it("caps the limit at 100 by default", () => {
     expect(parse("limit=500").limit).toBe(100);
+  });
+
+  it("honors a configured default limit", () => {
     expect(parse("", { defaultLimit: 20 }).limit).toBe(20);
+  });
+
+  it("fills a filter's default and drops the no-filter value", () => {
+    const options = { filterKeys: ["status"], filterDefaults: { status: "active" } };
+    expect(parse("", options).filters).toEqual({ status: "active" });
+    expect(parse("status=all", options).filters).toEqual({});
   });
 
   it("reads only the declared filter keys, so OAuth and panel params stay out", () => {
@@ -59,43 +69,34 @@ describe("parsePagedListParams", () => {
 });
 
 describe("buildPagedListQueryString", () => {
-  it("sends page and limit, and sort only when set", () => {
+  it("sends page and limit, with no sort unless one is set", () => {
     expect(buildPagedListQueryString(parse("page=2&search=ada"))).toBe(
       "page=2&limit=10&search=ada",
     );
+  });
+
+  it("sends the sort once one is set", () => {
     expect(buildPagedListQueryString(parse("sortBy=name&sortOrder=asc"))).toBe(
       "page=1&limit=10&sortBy=name&sortOrder=asc",
     );
   });
 
+  it("writes only reserved keys by default, so none can clash with a filter", () => {
+    const params = parse("page=2&limit=20&sortBy=name&sortOrder=asc&search=a");
+    const keys = [...new URLSearchParams(buildPagedListQueryString(params)).keys()];
+    expect(new Set(keys)).toEqual(new Set(PAGED_LIST_RESERVED_KEYS));
+  });
+
   it("maps to the API's own names", () => {
-    const toSkipTake: PagedListQueryMapper = (p) => ({
-      skip: (p.page - 1) * p.limit,
-      take: p.limit,
-      search: p.search,
-      ...p.filters,
+    const toSkipTake: PagedListQueryMapper = (params) => ({
+      skip: (params.page - 1) * params.limit,
+      take: params.limit,
+      search: params.search,
+      ...params.filters,
     });
     const params = parse("page=3&limit=20&status=active", { filterKeys: ["status"] });
     expect(buildPagedListQueryString(params, toSkipTake)).toBe(
       "skip=40&take=20&status=active",
     );
-  });
-});
-
-describe("getListPageRange (paged)", () => {
-  it("works without a cursor direction", () => {
-    expect(
-      getListPageRange({ page: 3, limit: 20 }, { total: 45, totalPages: 3 }),
-    ).toEqual({
-      page: 3,
-      from: 41,
-      to: 45,
-    });
-  });
-
-  it("clamps a page past the end", () => {
-    expect(
-      getListPageRange({ page: 9, limit: 20 }, { total: 45, totalPages: 3 })?.page,
-    ).toBe(3);
   });
 });

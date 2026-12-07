@@ -1,0 +1,3 @@
+# pnpm 11 reads its settings from this file and ignores them in .npmrc.
+# Fail the install when a dependency doesn't support the running Node, rather than only warning.
+engineStrict: true

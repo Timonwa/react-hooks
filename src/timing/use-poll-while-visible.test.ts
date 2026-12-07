@@ -1,27 +1,23 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubVisibility } from "../_test-helpers.js";
 import { usePollWhileVisible } from "../index.js";
 
-let visibility: DocumentVisibilityState = "visible";
-
-function setVisibility(next: DocumentVisibilityState) {
-  visibility = next;
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
-}
-
 describe("usePollWhileVisible", () => {
+  let visibility: ReturnType<typeof stubVisibility>;
   beforeEach(() => {
     vi.useFakeTimers();
-    visibility = "visible";
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => visibility,
-    });
+    visibility = stubVisibility("visible");
   });
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
+
+  const setVisibility = (state: DocumentVisibilityState) =>
+    act(() => visibility.change(state));
 
   it("ticks on the interval while visible", async () => {
     const onTick = vi.fn();
@@ -43,9 +39,9 @@ describe("usePollWhileVisible", () => {
     expect(onTick).toHaveBeenCalledTimes(1);
   });
 
-  it("ticks at once on return when tickOnVisible is set, then waits a full interval", async () => {
+  it("ticks at once on return with shouldTickOnVisible, then waits a full interval", async () => {
     const onTick = vi.fn();
-    renderHook(() => usePollWhileVisible(onTick, 1000, { tickOnVisible: true }));
+    renderHook(() => usePollWhileVisible(onTick, 1000, { shouldTickOnVisible: true }));
     setVisibility("hidden");
     setVisibility("visible");
     expect(onTick).toHaveBeenCalledTimes(1);
@@ -56,11 +52,11 @@ describe("usePollWhileVisible", () => {
   });
 
   it("waits for a slow tick to finish before starting the next wait", async () => {
-    let finish = () => {};
+    let finishTick = () => {};
     const onTick = vi.fn(
       () =>
         new Promise<void>((resolve) => {
-          finish = resolve;
+          finishTick = resolve;
         }),
     );
     renderHook(() => usePollWhileVisible(onTick, 1000));
@@ -71,43 +67,74 @@ describe("usePollWhileVisible", () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(onTick).toHaveBeenCalledTimes(1);
 
-    await act(async () => finish());
+    await act(async () => finishTick());
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(onTick).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps polling after a tick fails", async () => {
-    const errors: unknown[] = [];
-    vi.stubGlobal("reportError", (error: unknown) => errors.push(error));
+  it("keeps polling after a tick fails, reporting the error", async () => {
+    const reportedErrors: unknown[] = [];
+    vi.stubGlobal("reportError", (error: unknown) => reportedErrors.push(error));
     const onTick = vi.fn().mockRejectedValueOnce(new Error("offline"));
     renderHook(() => usePollWhileVisible(onTick, 1000));
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(onTick).toHaveBeenCalledTimes(2);
-    expect(errors).toHaveLength(1);
-    vi.unstubAllGlobals();
+    expect(reportedErrors).toHaveLength(1);
   });
 
-  it("doesn't start hidden, or while disabled", async () => {
-    const onTick = vi.fn();
-    visibility = "hidden";
+  it("logs a failed tick where reportError doesn't exist", async () => {
+    vi.stubGlobal("reportError", undefined);
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("offline");
+    const onTick = vi.fn().mockRejectedValueOnce(failure);
     renderHook(() => usePollWhileVisible(onTick, 1000));
-    visibility = "visible";
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(failure);
+  });
+
+  it("doesn't start while the tab is hidden", async () => {
+    visibility.set("hidden");
+    const onTick = vi.fn();
+    renderHook(() => usePollWhileVisible(onTick, 1000));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(onTick).not.toHaveBeenCalled();
+  });
+
+  it("doesn't start while disabled", async () => {
+    const onTick = vi.fn();
     renderHook(() => usePollWhileVisible(onTick, 1000, { enabled: false }));
     await act(() => vi.advanceTimersByTimeAsync(3000));
     expect(onTick).not.toHaveBeenCalled();
   });
 
+  it("waits for the tab to show when enabled while hidden", async () => {
+    const onTick = vi.fn();
+    const { rerender } = renderHook(
+      ({ enabled }) => usePollWhileVisible(onTick, 1000, { enabled }),
+      { initialProps: { enabled: false } },
+    );
+    // Hidden while disabled, so no listener of the hook's own saw it happen.
+    setVisibility("hidden");
+    rerender({ enabled: true });
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(onTick).not.toHaveBeenCalled();
+
+    setVisibility("visible");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(onTick).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the clock when the callback changes", async () => {
-    const first = vi.fn();
-    const second = vi.fn();
+    const firstOnTick = vi.fn();
+    const secondOnTick = vi.fn();
     const { rerender } = renderHook(({ onTick }) => usePollWhileVisible(onTick, 1000), {
-      initialProps: { onTick: first },
+      initialProps: { onTick: firstOnTick },
     });
     await act(() => vi.advanceTimersByTimeAsync(600));
-    rerender({ onTick: second });
+    rerender({ onTick: secondOnTick });
     await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(firstOnTick).not.toHaveBeenCalled();
+    expect(secondOnTick).toHaveBeenCalledTimes(1);
   });
 
   it("stops on unmount", async () => {

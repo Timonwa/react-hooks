@@ -74,9 +74,11 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
+    "format:md": "prettier --write \"**/*.md\"",
+    "format:md:check": "prettier --check \"**/*.md\"",
     "check:exports": "attw --pack . --profile node16",
     "check:publish": "publint",
-    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm check:publish && pnpm check:exports",
+    "verify": "pnpm typecheck && pnpm lint && pnpm format:md:check && pnpm test && pnpm build && pnpm check:publish && pnpm check:exports",
     "release": "pnpm build && changeset publish",
     "prepare": "husky"
   },
@@ -103,6 +105,7 @@
     "jsdom": "^28.0.0",
     "lint-staged": "^17.3.0",
     "next": "^16.5.0",
+    "prettier": "^3.10.2",
     "publint": "^0.3.23",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -112,6 +115,7 @@
     "vitest": "^4.1.12"
   },
   "lint-staged": {
-    "*.{ts,tsx,json,md}": "biome check --write --no-errors-on-unmatched"
+    "*.{ts,tsx,json}": "biome check --write --no-errors-on-unmatched",
+    "*.md": "prettier --write"
   }
 }

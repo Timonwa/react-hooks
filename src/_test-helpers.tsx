@@ -1,26 +1,32 @@
 // Shared test fakes — imported by the colocated test files, never exported
-// from any barrel and never built into dist.
+// from any barrel and never built into dist. Globals go through vi.stubGlobal
+// and spies through vi.spyOn, so a test file's afterEach can undo them all with
+// vi.unstubAllGlobals() and vi.restoreAllMocks().
 import { vi } from "vitest";
+
+type MediaQueryListener = (event: { matches: boolean }) => void;
 
 export function mockMatchMedia(initialMatches: boolean) {
   let matches = initialMatches;
-  const listeners = new Set<(e: { matches: boolean }) => void>();
-  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+  const listeners = new Set<MediaQueryListener>();
+  const matchMedia = vi.fn((query: string) => ({
     get matches() {
       return matches;
     },
     media: query,
-    addEventListener: (_: string, cb: (e: { matches: boolean }) => void) =>
-      listeners.add(cb),
-    removeEventListener: (_: string, cb: (e: { matches: boolean }) => void) =>
-      listeners.delete(cb),
+    addEventListener: (_type: string, listener: MediaQueryListener) =>
+      listeners.add(listener),
+    removeEventListener: (_type: string, listener: MediaQueryListener) =>
+      listeners.delete(listener),
   }));
+  vi.stubGlobal("matchMedia", matchMedia);
   return {
     listeners,
+    matchMedia,
     /** Flip what the query reports and notify every subscribed listener. */
-    setMatches(next: boolean) {
-      matches = next;
-      for (const cb of listeners) cb({ matches: next });
+    setMatches(nextMatches: boolean) {
+      matches = nextMatches;
+      for (const listener of listeners) listener({ matches: nextMatches });
     },
   };
 }
@@ -40,23 +46,60 @@ export function mockObjectUrls() {
 
 // jsdom has no requestAnimationFrame; several hooks defer one frame through it.
 export function stubImmediateRaf() {
-  window.requestAnimationFrame = (cb: FrameRequestCallback) => {
-    cb(0);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(0);
     return 0;
-  };
-  window.cancelAnimationFrame = () => {};
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
 }
 
 // Node's experimental localStorage global shadows jsdom's — stub a real one so
 // the hooks exercise deterministic storage. Returns the stub for StorageEvents.
 export function stubStorage(name: "localStorage" | "sessionStorage" = "localStorage") {
   const store = new Map<string, string>();
-  const storage = {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, String(v)),
-    removeItem: (k: string) => void store.delete(k),
+  const storage: Storage = {
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, String(value)),
+    removeItem: (key: string) => void store.delete(key),
     clear: () => store.clear(),
-  } as Storage;
-  Object.defineProperty(window, name, { configurable: true, value: storage });
+  };
+  vi.stubGlobal(name, storage);
   return storage;
+}
+
+// A "storage" event as another tab's write delivers it. jsdom's StorageEvent
+// rejects a stub storageArea in its init dictionary, so it's set afterwards.
+export function dispatchStorageEvent(key: string, storageArea: Storage) {
+  const event = new StorageEvent("storage", { key });
+  Object.defineProperty(event, "storageArea", { value: storageArea });
+  window.dispatchEvent(event);
+}
+
+// The tab's visibility, switchable mid-test. `set` changes what the document
+// reports; `change` also fires visibilitychange, as the browser does.
+export function stubVisibility(initial: DocumentVisibilityState) {
+  let state = initial;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
+  return {
+    set(nextState: DocumentVisibilityState) {
+      state = nextState;
+    },
+    change(nextState: DocumentVisibilityState) {
+      state = nextState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+  };
+}
+
+// What React does when it mounts a ref'd element. React 18 types a ref's
+// `current` as read-only, so the assignment goes through a widened view.
+export function attachRef<T>(
+  ref: { readonly current: T | null },
+  element: T | null,
+): void {
+  (ref as { current: T | null }).current = element;
 }

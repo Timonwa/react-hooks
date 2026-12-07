@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCursorListQueryString,
-  getListPageRange,
+  CURSOR_LIST_RESERVED_KEYS,
+  type ListParamOptions,
   parseCursorListParams,
   parseCursorListSearchParams,
 } from "./server.js";
 
-const parse = (query: string, config = {}) =>
-  parseCursorListSearchParams(new URLSearchParams(query), config);
+const parse = (query: string, options: ListParamOptions = {}) =>
+  parseCursorListSearchParams(new URLSearchParams(query), options);
 
 describe("parseCursorListSearchParams (cursor)", () => {
   it("fills defaults for an empty URL", () => {
@@ -17,13 +18,17 @@ describe("parseCursorListSearchParams (cursor)", () => {
       sortOrder: "desc",
       search: "",
       cursor: "",
-      dir: "",
+      direction: "",
       page: 1,
       filters: {},
     });
   });
 
-  it("honours config defaults", () => {
+  it("reads the URL's dir param into direction", () => {
+    expect(parse("cursor=abc&dir=back&page=3").direction).toBe("back");
+  });
+
+  it("honors config defaults", () => {
     const params = parse("", {
       defaultLimit: 25,
       defaultSortBy: "name",
@@ -32,23 +37,59 @@ describe("parseCursorListSearchParams (cursor)", () => {
     expect(params).toMatchObject({ limit: 25, sortBy: "name", sortOrder: "asc" });
   });
 
-  it("falls back on a bad limit and caps a large one", () => {
-    expect(parse("limit=-5").limit).toBe(10);
-    expect(parse("limit=abc").limit).toBe(10);
-    expect(parse("limit=500").limit).toBe(50);
+  it.each([
+    ["limit=-5", 10],
+    ["limit=0", 10],
+    ["limit=abc", 10],
+    ["limit=2.5", 10],
+    ["limit=500", 50],
+  ])("reads %s as a limit of %i", (query, limit) => {
+    expect(parse(query).limit).toBe(limit);
+  });
+
+  it("caps the limit at the configured maximum", () => {
     expect(parse("limit=500", { maxLimit: 100 }).limit).toBe(100);
   });
 
-  it("rejects an unknown sort order or cursor direction", () => {
+  it("rejects an unknown sort order", () => {
     expect(parse("sortOrder=sideways").sortOrder).toBe("desc");
-    expect(parse("dir=sideways&page=3").dir).toBe("");
+  });
+
+  it.each(["forward", "back", "last"])("reads the %s cursor direction", (dir) => {
+    expect(parse(`dir=${dir}&cursor=c1&page=3`)).toMatchObject({
+      direction: dir,
+      cursor: "c1",
+      page: 3,
+    });
+  });
+
+  it("rejects an unknown cursor direction", () => {
+    expect(parse("dir=sideways&page=3")).toMatchObject({ direction: "", page: 1 });
   });
 
   it("only trusts page and total alongside a cursor direction", () => {
     expect(parse("page=3&total=40")).toMatchObject({ page: 1 });
     expect(parse("page=3&total=40")).not.toHaveProperty("total");
     expect(parse("dir=forward&page=3&total=40")).toMatchObject({ page: 3, total: 40 });
-    expect(parse("dir=forward&page=3&total=-1")).not.toHaveProperty("total");
+  });
+
+  it.each(["total=-1", "total=", "total=abc", "total=2.5"])(
+    "drops an unusable %s",
+    (query) => {
+      expect(parse(`dir=forward&page=3&${query}`)).not.toHaveProperty("total");
+    },
+  );
+
+  it("fills a filter's default when the URL has none", () => {
+    const options = { filterKeys: ["status"], filterDefaults: { status: "live" } };
+    expect(parse("", options).filters).toEqual({ status: "live" });
+    expect(parse("status=draft", options).filters).toEqual({ status: "draft" });
+  });
+
+  it("drops the no-filter value, so choosing all over a default sends nothing", () => {
+    const options = { filterKeys: ["status"], filterDefaults: { status: "live" } };
+    expect(parse("status=all", options).filters).toEqual({});
+    expect(parse("status=any", { ...options, noFilterValue: "any" }).filters).toEqual({});
   });
 
   it("reads only the declared filter keys, never reserved ones", () => {
@@ -78,27 +119,23 @@ describe("buildCursorListQueryString", () => {
       "limit=10&sortBy=createdAt&sortOrder=desc&cursor=abc&dir=forward&total=41&status=live",
     );
   });
-});
 
-describe("getListPageRange", () => {
-  it("places a page within the total", () => {
-    expect(
-      getListPageRange(
-        { page: 2, dir: "forward", limit: 10 },
-        { total: 41, totalPages: 5 },
-      ),
-    ).toEqual({ page: 2, from: 11, to: 20 });
+  it("sends a filter's default, so the API gets what the list shows", () => {
+    const params = parse("", {
+      filterKeys: ["status"],
+      filterDefaults: { status: "live" },
+    });
+    expect(buildCursorListQueryString(params)).toContain("status=live");
   });
 
-  it("resolves a last jump to the final page", () => {
-    expect(
-      getListPageRange({ page: 1, dir: "last", limit: 10 }, { total: 41, totalPages: 5 }),
-    ).toEqual({ page: 5, from: 41, to: 41 });
-  });
-
-  it("is null for an empty list", () => {
-    expect(
-      getListPageRange({ page: 1, dir: "", limit: 10 }, { total: 0, totalPages: 0 }),
-    ).toBeNull();
+  it("writes no key a filter could claim besides the reserved ones", () => {
+    const params = parse(
+      "limit=20&sortBy=name&sortOrder=asc&search=a&cursor=c&dir=back&page=2&total=9",
+    );
+    const keys = [...new URLSearchParams(buildCursorListQueryString(params)).keys()];
+    const reservedKeys: readonly string[] = CURSOR_LIST_RESERVED_KEYS;
+    expect(keys.every((key) => reservedKeys.includes(key))).toBe(true);
+    // `page` is display-only; the rest are what the parser reads.
+    expect(new Set([...keys, "page"])).toEqual(new Set(CURSOR_LIST_RESERVED_KEYS));
   });
 });

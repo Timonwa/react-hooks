@@ -1,14 +1,11 @@
-import { renderHook } from "@testing-library/react";
+import { cleanup, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { mockObjectUrls } from "../_test-helpers.js";
 import { useObjectUrlMap } from "../index.js";
 
 // Stable accessors, as the hook's contract requires.
-interface Item {
-  id: string;
-  file: File;
-}
+type Item = { id: string; file: File };
 const getId = (item: Item) => item.id;
 const getFile = (item: Item) => item.file;
 const makeItem = (id: string): Item => ({
@@ -17,28 +14,15 @@ const makeItem = (id: string): Item => ({
 });
 
 describe("useObjectUrlMap", () => {
-  it("creates one URL per keyed file and revokes on unmount", () => {
-    const created: string[] = [];
-    const revoked: string[] = [];
-    URL.createObjectURL = vi.fn(() => {
-      const u = `blob:${created.length}`;
-      created.push(u);
-      return u;
-    });
-    URL.revokeObjectURL = vi.fn((u: string) => revoked.push(u));
+  afterEach(cleanup);
 
-    const file = new File(["x"], "x.png", { type: "image/png" });
-    const items = [{ id: "a", file }];
-    const { result, unmount } = renderHook(() =>
-      useObjectUrlMap(
-        items,
-        (item) => item.id,
-        (item) => item.file,
-      ),
-    );
+  it("creates one URL per keyed file and revokes them on unmount", () => {
+    const revoked = mockObjectUrls();
+    const items: readonly Item[] = [makeItem("a")];
+    const { result, unmount } = renderHook(() => useObjectUrlMap(items, getId, getFile));
     expect(result.current.a).toBe("blob:0");
     unmount();
-    expect(revoked).toContain("blob:0");
+    expect(revoked).toEqual(["blob:0"]);
   });
 
   it("returns an empty map for an empty list", () => {

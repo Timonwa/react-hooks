@@ -6,7 +6,7 @@ const shared = {
   treeshake: true,
   sourcemap: true,
   target: "es2022",
-  external: ["react", "next", /^next\//, "@timonwa/app-utilities"],
+  deps: { neverBundle: ["react", "next", /^next\//, "@timonwa/app-utilities"] },
 } satisfies UserConfig;
 
 export default defineConfig([

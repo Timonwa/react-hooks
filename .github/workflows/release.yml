@@ -11,12 +11,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Every commit on main passed `verify` on an up-to-date pull request before it
+  # merged, so this job only versions and publishes.
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write # changesets commits the version bump and tags the release
       pull-requests: write # and opens the "Version Packages" PR
+      actions: write # dispatches CI on the version PR
       # Trusted Publishing: npm mints a short-lived credential from this OIDC token,
       # so there is no NPM_TOKEN secret to leak or rotate. Also what signs provenance.
       # ONE-TIME SETUP on npmjs.com → package → Settings → Trusted Publisher:
@@ -25,22 +28,32 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Changesets needs history to work out what has already been released.
+          # The changelog generator finds the commit that added each changeset in git history.
           fetch-depth: 0
+          # changesets/action pushes the version commit and tags through the GitHub
+          # API with its github-token input, so git itself never needs a credential.
+          persist-credentials: false
 
+      # No cache: any run can write the pnpm store cache, and this job publishes.
       - uses: ./.github/actions/setup
-
-      # This job runs alongside CI on the same push, not after it, so it has to
-      # prove the commit itself is releasable — otherwise a red CI still publishes.
-      - run: pnpm verify
+        with:
+          cache: "false"
 
       # Opens a version PR when changesets are pending; publishes when that PR is
       # merged. So a release is a reviewed merge, never a surprise from a push.
       # v2 renamed every input from v1 (publish -> publish-script, and so on), and
       # github-token now defaults to the workflow token rather than reading an env var.
-      - uses: changesets/action@198f833dd7d863100ea6e28967bc9a9fdefadb0a # v2.1.0
+      - id: changesets
+        uses: changesets/action@198f833dd7d863100ea6e28967bc9a9fdefadb0a # v2.1.0
         with:
           publish-script: pnpm release
           version-script: pnpm changeset version
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
+
+      # GitHub starts no workflow from a PR the workflow token opened or updated,
+      # so dispatch CI on the version branch; the main ruleset requires its `verify`.
+      - if: steps.changesets.outputs.pr-number != ''
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+        env:
+          GH_TOKEN: ${{ github.token }}

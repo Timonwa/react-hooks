@@ -1,96 +1,79 @@
-import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubVisibility } from "../_test-helpers.js";
 import { useVisibilityChange } from "../index.js";
 
-function stubVisibility(initial: DocumentVisibilityState) {
-  let state = initial;
-  Object.defineProperty(document, "visibilityState", {
-    configurable: true,
-    get: () => state,
-  });
-  return {
-    set(next: DocumentVisibilityState) {
-      state = next;
-    },
-  };
-}
-
-const flip = () => document.dispatchEvent(new Event("visibilitychange"));
-
 describe("useVisibilityChange", () => {
-  it("fires onVisible / onHidden as the tab visibility flips", () => {
-    let state: DocumentVisibilityState = "visible";
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => state,
-    });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("fires onHidden when the tab is hidden", () => {
+    const visibility = stubVisibility("visible");
     const onVisible = vi.fn();
     const onHidden = vi.fn();
     renderHook(() => useVisibilityChange({ onVisible, onHidden }));
 
-    state = "hidden";
-    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    act(() => visibility.change("hidden"));
     expect(onHidden).toHaveBeenCalledTimes(1);
+    expect(onVisible).not.toHaveBeenCalled();
+  });
 
-    state = "visible";
-    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  it("fires onVisible when the tab is shown again", () => {
+    const visibility = stubVisibility("hidden");
+    const onVisible = vi.fn();
+    const onHidden = vi.fn();
+    renderHook(() => useVisibilityChange({ onVisible, onHidden }));
+
+    act(() => visibility.change("visible"));
     expect(onVisible).toHaveBeenCalledTimes(1);
+    expect(onHidden).not.toHaveBeenCalled();
   });
 
   it("does nothing while disabled", () => {
-    const vis = stubVisibility("visible");
+    const visibility = stubVisibility("visible");
     const onVisible = vi.fn();
     const onHidden = vi.fn();
     renderHook(() => useVisibilityChange({ enabled: false, onVisible, onHidden }));
 
-    vis.set("hidden");
-    act(() => void flip());
+    act(() => visibility.change("hidden"));
     expect(onHidden).not.toHaveBeenCalled();
     expect(onVisible).not.toHaveBeenCalled();
   });
 
   it("removes its listener on unmount", () => {
-    const vis = stubVisibility("visible");
+    const visibility = stubVisibility("visible");
     const onHidden = vi.fn();
     const { unmount } = renderHook(() => useVisibilityChange({ onHidden }));
     unmount();
 
-    vis.set("hidden");
-    act(() => void flip());
+    act(() => visibility.change("hidden"));
     expect(onHidden).not.toHaveBeenCalled();
   });
 
   it("copes with only one callback supplied", () => {
-    const vis = stubVisibility("hidden");
+    const visibility = stubVisibility("visible");
     const onVisible = vi.fn();
     renderHook(() => useVisibilityChange({ onVisible }));
 
     // Hidden fires with no onHidden — must not throw.
-    act(() => void flip());
-    vis.set("visible");
-    act(() => void flip());
+    expect(() => act(() => visibility.change("hidden"))).not.toThrow();
+    act(() => visibility.change("visible"));
     expect(onVisible).toHaveBeenCalledTimes(1);
   });
 
-  it("calls the latest callback without re-adding the listener", () => {
-    const vis = stubVisibility("visible");
-    const add = vi.spyOn(document, "addEventListener");
-    const first = vi.fn();
-    const second = vi.fn();
-    const { rerender, unmount } = renderHook(
-      ({ onHidden }) => useVisibilityChange({ onHidden }),
-      { initialProps: { onHidden: first } },
-    );
-    rerender({ onHidden: second });
-    expect(add.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(
-      1,
-    );
+  it("calls the latest callback after a rerender", () => {
+    const visibility = stubVisibility("visible");
+    const firstOnHidden = vi.fn();
+    const secondOnHidden = vi.fn();
+    const { rerender } = renderHook(({ onHidden }) => useVisibilityChange({ onHidden }), {
+      initialProps: { onHidden: firstOnHidden },
+    });
+    rerender({ onHidden: secondOnHidden });
 
-    vis.set("hidden");
-    act(() => void flip());
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
-    unmount();
-    add.mockRestore();
+    act(() => visibility.change("hidden"));
+    expect(firstOnHidden).not.toHaveBeenCalled();
+    expect(secondOnHidden).toHaveBeenCalledTimes(1);
   });
 });

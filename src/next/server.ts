@@ -10,10 +10,16 @@ export {
   parseCursorListSearchParams,
 } from "./cursor-list-params.js";
 export {
+  FILTER_VALUE_SEPARATOR,
+  getFilterValues,
   getListPageRange,
+  type ListFilters,
   type ListPageRange,
-  type ListParamConfig,
+  type ListPageRangeCounts,
+  type ListParamDefaults,
+  type ListParamOptions,
   type ListSortOrder,
+  markSortableColumns,
   NO_FILTER_VALUE,
   type SearchParamsInput,
 } from "./list-params.js";
@@ -26,3 +32,8 @@ export {
   parsePagedListParams,
   parsePagedListSearchParams,
 } from "./paged-list-params.js";
+export {
+  formatSearchParamsQuery,
+  getFirstSearchParam,
+  type SearchParamsRecord,
+} from "./search-params.js";

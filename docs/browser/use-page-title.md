@@ -2,26 +2,52 @@
 
 [← All hooks](../README.md)
 
-Page-declared titles rendered by a shared header (the Linear/Notion pattern).
+A title the page declares and a shared header displays.
 
 ```ts
-PageTitleProvider(props: { children: ReactNode })
-usePageTitle(title?: string): { title: string | null; setTitle: (title: string | null) => void }
+PageTitleProvider(props: PageTitleProviderProps): JSX.Element
+usePageTitle(title?: string): UsePageTitleResult
+
+type PageTitleProviderProps = { children: ReactNode };
+
+type UsePageTitleResult = {
+  title: string | null;
+  setTitle: (title: string | null) => void;
+};
 ```
 
-Shell-rendered page titles — the Linear/Notion pattern where the page declares its title and a shared header displays it. Wrap the layout once with `<PageTitleProvider>`; pages call `usePageTitle("…")` to register their title for as long as they're mounted, and the header/navbar calls `usePageTitle()` with no argument to read it. Titles clear on unmount, so navigating away resets the header automatically.
+This is the heading in your app's shell, not the document `<title>`. Wrap the layout once with `<PageTitleProvider>`. A page calls `usePageTitle("Events")` to register its title for as long as it's mounted, and the header calls `usePageTitle()` with no argument to read it. The title clears when the page unmounts, so navigating away resets the header. Use `setTitle` to change it later, such as once a record's name has loaded.
+
+`usePageTitle` throws when it's called outside a `<PageTitleProvider>`.
+
+**Accessibility.** The hook doesn't set the document `<title>`, which screen readers announce on navigation; set that separately, such as through your framework's metadata. Render the shell title as the page's one `<h1>`.
+
+The following layout renders the registered title in its header, and the events page registers its own:
 
 ```tsx
-// In the layout, once:
-<PageTitleProvider>
-  <Header />
-  {children}
-</PageTitleProvider>;
+import type { ReactNode } from "react";
+import { PageTitleProvider, usePageTitle } from "@timonwa/react-hooks";
 
-// In a page:
-usePageTitle("Events");
+export function AppLayout({ children }: { children: ReactNode }) {
+  return (
+    <PageTitleProvider>
+      <AppHeader />
+      <main>{children}</main>
+    </PageTitleProvider>
+  );
+}
 
-// In the header:
-const { title } = usePageTitle();
-return <h1>{title ?? "Dashboard"}</h1>;
+function AppHeader() {
+  const { title } = usePageTitle();
+  return (
+    <header>
+      <h1>{title ?? "Dashboard"}</h1>
+    </header>
+  );
+}
+
+export function EventsPage() {
+  usePageTitle("Events");
+  return <p>Your upcoming events.</p>;
+}
 ```

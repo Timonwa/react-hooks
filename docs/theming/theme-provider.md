@@ -2,68 +2,135 @@
 
 [← All hooks](../README.md)
 
-Light/dark/system theme with persistence and no flash of the wrong theme.
+Light, dark and system themes, persisted, with no flash of the wrong theme.
 
 ```ts
-ThemeProvider(props: { children; storageKey?; defaultTheme?; attribute?; nonce? })
-useTheme(): { theme; resolvedTheme; setTheme }
-ThemeScript(props: { storageKey?; defaultTheme?; attribute?; nonce? })
+ThemeProvider(props: ThemeProviderProps): JSX.Element
+useTheme(): UseThemeResult
+ThemeScript(props: ThemeScriptProps): JSX.Element
+
+type ThemeChoice = "light" | "dark" | "system";
+type ResolvedTheme = "light" | "dark";
+type ThemeAttribute = "class" | "data-theme";
+
+type ThemeScriptProps = {
+  storageKey?: string;          // default: "theme"
+  defaultTheme?: ThemeChoice;   // default: "system"
+  attribute?: ThemeAttribute;   // default: "class"
+  nonce?: string;
+};
+
+type ThemeProviderProps = ThemeScriptProps & { children: ReactNode };
+
+type UseThemeResult = {
+  theme: ThemeChoice;
+  resolvedTheme: ResolvedTheme;
+  setTheme: (nextTheme: ThemeChoice) => void;
+};
 ```
 
-Light/dark/system theme management for any React app. The user's choice persists in `localStorage`, `"system"` follows the OS `prefers-color-scheme` live, and the resolved theme is written to `<html>` as either a `.dark` class or a `data-theme` attribute — your stylesheets key off whichever you pick. The provider inlines a tiny pre-hydration script that applies the stored theme before first paint, so SSR'd pages never flash the wrong theme. It also sets `color-scheme` on `<html>`, so native scrollbars, form controls and date pickers match the theme instead of staying light, and a choice made in another tab applies in this one.
+The provider works in any React app, whatever the framework or CSS library. It stores the user's choice in localStorage, and `"system"` follows the operating system's `prefers-color-scheme` live. The resolved theme is written to `<html>` as a `.dark` class or a `data-theme` attribute, and your stylesheets key off whichever you pick. It also sets `color-scheme` on `<html>`, so native scrollbars, form controls and date pickers match the theme. A choice made in another tab applies in this one.
 
-**`ThemeProvider` props**
+`ThemeProvider` and `ThemeScript` take these props:
 
-| Prop | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `storageKey` | `string` | `"theme"` | localStorage key the choice persists under |
-| `defaultTheme` | `"light" \| "dark" \| "system"` | `"system"` | Theme used before a stored choice exists |
-| `attribute` | `"class" \| "data-theme"` | `"class"` | Write a `.dark` class or a `data-theme="light" \| "dark"` attribute to `<html>` |
-| `nonce` | `string` | — | Your CSP nonce, so a strict Content-Security-Policy lets the inline pre-paint script run |
+| Prop           | Default    | What it does                                                                                    |
+| -------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| `storageKey`   | `"theme"`  | The localStorage key the choice is stored under                                                 |
+| `defaultTheme` | `"system"` | The theme used until the user makes a choice                                                    |
+| `attribute`    | `"class"`  | Writes a `.dark` class, or a `data-theme="light"` or `data-theme="dark"` attribute, to `<html>` |
+| `nonce`        | none       | The page's CSP nonce, so a strict Content-Security-Policy lets the inline script run            |
 
-**`useTheme()` returns**
+`useTheme()` returns three values, and throws when it's called outside a `<ThemeProvider>`:
 
-- `theme` — the user's choice: `"light" | "dark" | "system"`.
-- `resolvedTheme` — what is actually applied right now: `"light" | "dark"` (system resolved to one of the two).
-- `setTheme(next)` — persists and applies a new choice.
+- `theme` is the user's choice: `"light"`, `"dark"` or `"system"`.
+- `resolvedTheme` is the theme applied: `"light"` or `"dark"`, with `"system"` resolved to one of them.
+- `setTheme(nextTheme)` stores and applies a new choice. When storage refuses the write, the page keeps the choice in memory.
+
+On a page rendered only in the browser, `theme` and `resolvedTheme` are right from the first render. On the server and during hydration, they read as `defaultTheme`, with `"system"` resolved to `"light"`, and update right after. The inline script has already applied the real theme to `<html>` by then. So style the theme through CSS, and gate anything rendered from `resolvedTheme` on [`useIsClient`](../browser/use-is-client.md) on server-rendered pages.
+
+The provider renders `<ThemeScript>`, an inline script that applies the stored theme to `<html>` before the first paint. It escapes `<` in the values it inlines, so no prop can end the script early. Under a strict Content-Security-Policy, pass the page's nonce: `<ThemeProvider nonce={nonce}>`. A static page with no per-request nonce can allow the script by its hash instead. The hash covers the script's text, which changes with `storageKey`, `defaultTheme` and `attribute`, so recompute it when you change those or upgrade the package.
+
+Render `<ThemeScript>` yourself only when the provider mounts too late to beat the first paint, such as when it's lazy-loaded. Put it in `<head>` with the same `storageKey`, `defaultTheme` and `attribute` as the provider. Running both is safe, because both apply the same theme.
+
+**Accessibility.** Give the theme control a visible label, such as a labeled `<select>` or a radio group, rather than an icon-only button. Check your color contrast in both themes.
+
+The following root layout wraps the app in the provider. `suppressHydrationWarning` on `<html>` covers the attributes the script changes before React hydrates:
 
 ```tsx
-import { ThemeProvider, useTheme } from "@timonwa/react-hooks";
+import type { ReactNode } from "react";
+import { ThemeProvider } from "@timonwa/react-hooks";
 
-// 1. Wrap the app once (root layout / App component). Add suppressHydrationWarning
-// to <html> — the pre-hydration script mutates it before React hydrates.
-<html lang="en" suppressHydrationWarning>
-  <body>
-    <ThemeProvider>{children}</ThemeProvider>
-  </body>
-</html>;
-
-// 2. Consume anywhere below the provider.
-function ThemeToggle() {
-  const { theme, resolvedTheme, setTheme } = useTheme();
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <select value={theme} onChange={(e) => setTheme(e.target.value as "light" | "dark" | "system")}>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-      <option value="system">System</option>
-    </select>
+    <html lang="en" suppressHydrationWarning>
+      <body>
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
+    </html>
   );
 }
 ```
 
-**Wiring your CSS.** The provider only toggles a class/attribute on `<html>`; any styling approach that can select on it works:
+The following labeled select lets the user pick a theme anywhere inside the provider:
 
-```css
-/* Tailwind CSS v4 — manual dark mode, class strategy (attribute="class", the default) */
-@custom-variant dark (&:where(.dark, .dark *));
+```tsx
+import { useId } from "react";
+import { type ThemeChoice, useTheme } from "@timonwa/react-hooks";
 
-/* Tailwind CSS v4 — data-attribute strategy (attribute="data-theme") */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "Match my device" },
+];
 
-/* Plain CSS variables */
-:root { --bg: white; --fg: black; }
-.dark { --bg: black; --fg: white; }            /* attribute="class" */
-[data-theme="dark"] { --bg: black; --fg: white; } /* attribute="data-theme" */
+export function ThemeSelect() {
+  const { theme, setTheme } = useTheme();
+  const selectId = useId();
+
+  return (
+    <>
+      <label htmlFor={selectId}>Theme</label>
+      <select
+        id={selectId}
+        value={theme}
+        onChange={(event) => {
+          const option = THEME_OPTIONS.find(({ value }) => value === event.target.value);
+          if (option) setTheme(option.value);
+        }}
+      >
+        {THEME_OPTIONS.map(({ value, label }) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+}
 ```
 
-**`ThemeScript`** is rendered by the provider automatically, so you normally never touch it. Export it yourself only when the provider mounts too late to beat first paint (e.g. it's lazy-loaded): place `<ThemeScript />` in `<head>` with the same `storageKey` / `defaultTheme` / `attribute` values as your provider. Running both is harmless — the script is idempotent.
+With Tailwind CSS v4 and `attribute="class"`, the default, declare the dark variant on the class:
+
+```css
+@custom-variant dark (&:where(.dark, .dark *));
+```
+
+With Tailwind CSS v4 and `attribute="data-theme"`, declare the dark variant on the attribute instead:
+
+```css
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+```
+
+With plain CSS, set your custom properties under the class. With `attribute="data-theme"`, use the `[data-theme="dark"]` selector in place of `.dark`:
+
+```css
+:root {
+  --background: white;
+  --text: black;
+}
+
+.dark {
+  --background: black;
+  --text: white;
+}
+```
