@@ -1,0 +1,7 @@
+# Prettier formats Markdown only; Biome owns code and JSON.
+*
+!*/
+!*.md
+
+# Written by changesets when a release is versioned.
+CHANGELOG.md

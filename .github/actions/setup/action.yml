@@ -5,6 +5,12 @@ description: pnpm, Node, and a frozen-lockfile install — the setup every job r
 # the workspace, so the runner cannot find this file until actions/checkout has
 # already run. Each workflow checks out first, then calls this.
 
+inputs:
+  cache:
+    description: Restore and save the pnpm store cache. Turn it off in a job that publishes.
+    required: false
+    default: "true"
+
 runs:
   using: composite
   steps:
@@ -15,7 +21,10 @@ runs:
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version-file: .nvmrc
-        cache: pnpm
+        # A cache any workflow run can write must not feed the job holding the
+        # publishing credential, or a poisoned store ships in the package.
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
+        package-manager-cache: ${{ inputs.cache == 'true' }}
 
     - run: pnpm install --frozen-lockfile
       shell: bash
