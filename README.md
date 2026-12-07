@@ -16,7 +16,7 @@ npm install @timonwa/react-hooks
 # or: pnpm add @timonwa/react-hooks · yarn add @timonwa/react-hooks
 ```
 
-Requires React 18 or 19. The `/next` entry also needs Next.js 15 or later; `next` is an optional peer dependency, so projects that don't use that entry don't need it.
+Requires React 18 or 19. The `/next` entry also needs Next.js 15.1 or later; `next` is an optional peer dependency, so projects that don't use that entry don't need it.
 
 ```tsx
 import { useDebouncedValue } from "@timonwa/react-hooks";
@@ -684,7 +684,7 @@ import { parseCursorListParams, parsePagedListParams } from "@timonwa/react-hook
 | [`usePanelParam`](#usepanelparam) | A drawer or dialog whose open state is a search param |
 | [Server helpers](#server-helpers) | The same parsers for Server Components, plus the API query builders and page range |
 
-These hooks use `next/navigation`, so they need the App Router and Next.js 15 or later. Keeping state in the URL means refresh, Back, and open-in-new-tab all land on the same view, and a Server Component can read the same state from its `searchParams` prop.
+These hooks use `next/navigation`, so they need the App Router and Next.js 15.1 or later. Keeping state in the URL means refresh, Back, and open-in-new-tab all land on the same view, and a Server Component can read the same state from its `searchParams` prop.
 
 ### List params: which one
 
@@ -836,9 +836,13 @@ getListPageRange(params: { page; limit; dir? }, result: { total; totalPages }): 
 
 ```tsx
 // app/events/page.tsx
-import { buildCursorListQueryString, parseCursorListParams } from "@timonwa/react-hooks/next/server";
+import {
+  buildCursorListQueryString,
+  parseCursorListParams,
+  type SearchParamsInput,
+} from "@timonwa/react-hooks/next/server";
 
-export default async function EventsPage({ searchParams }: PageProps<"/events">) {
+export default async function EventsPage({ searchParams }: { searchParams: SearchParamsInput }) {
   const params = await parseCursorListParams(searchParams, { filterKeys: ["status"] });
   const page = await fetchEvents(buildCursorListQueryString(params));
   return <EventsTable page={page} />;
