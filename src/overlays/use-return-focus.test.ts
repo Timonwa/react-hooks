@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
+import { createElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useReturnFocus } from "../index.js";
 
@@ -73,6 +74,29 @@ describe("useReturnFocus", () => {
     rerender({ open: false });
     await flushMicrotasks();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("returns focus to the trigger when a field in the popup took focus through autoFocus", async () => {
+    function Menu({ open }: { open: boolean }) {
+      const menuRef = useRef<HTMLDivElement>(null);
+      useReturnFocus(open, { containerRef: menuRef });
+      return open
+        ? createElement(
+            "div",
+            { ref: menuRef },
+            createElement("input", { autoFocus: true }),
+          )
+        : null;
+    }
+    const { rerender, container } = render(createElement(Menu, { open: false }));
+    trigger.focus();
+
+    rerender(createElement(Menu, { open: true }));
+    expect(document.activeElement).toBe(container.querySelector("input"));
+
+    rerender(createElement(Menu, { open: false }));
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("never moves focus while the popup stays closed", async () => {

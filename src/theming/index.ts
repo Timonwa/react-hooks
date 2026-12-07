@@ -1,9 +1,12 @@
 export {
-  type ResolvedThemeType,
-  type ThemeAttributeType,
-  type ThemeChoiceType,
+  type ResolvedTheme,
+  type ThemeAttribute,
+  type ThemeChoice,
   ThemeProvider,
+  type ThemeProviderProps,
   ThemeScript,
+  type ThemeScriptProps,
+  type UseThemeResult,
   useTheme,
 } from "./theme-provider.js";
 export { useMediaQuery } from "./use-media-query.js";

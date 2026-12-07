@@ -1,20 +1,31 @@
-import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockMatchMedia } from "../_test-helpers.js";
 import { usePrefersReducedMotion } from "../index.js";
 
 describe("usePrefersReducedMotion", () => {
-  it("usePrefersReducedMotion mirrors the media query", () => {
-    mockMatchMedia(true);
-    const { result } = renderHook(() => usePrefersReducedMotion());
-    expect(result.current).toBe(true);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
-  it("is false when no preference is set, using the reduced-motion feature", () => {
+  it("is true when the user prefers reduced motion", () => {
+    const media = mockMatchMedia(true);
+    const { result } = renderHook(() => usePrefersReducedMotion());
+    expect(result.current).toBe(true);
+    expect(media.matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
+  });
+
+  it("is false when no preference is set", () => {
     mockMatchMedia(false);
     const { result } = renderHook(() => usePrefersReducedMotion());
     expect(result.current).toBe(false);
-    expect(window.matchMedia).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
+  });
+
+  it("is false where matchMedia doesn't exist", () => {
+    vi.stubGlobal("matchMedia", undefined);
+    const { result } = renderHook(() => usePrefersReducedMotion());
+    expect(result.current).toBe(false);
   });
 
   it("flips live when the preference changes", () => {

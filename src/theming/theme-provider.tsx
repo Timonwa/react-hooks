@@ -1,34 +1,3 @@
-/**
- * @description Light/dark/system theme management for any React app, framework-
- * and CSS-library-agnostic. The user's choice persists in localStorage,
- * `"system"` follows the OS `prefers-color-scheme` live, and the resolved theme
- * is written to `<html>` as either a `.dark` class or a `data-theme` attribute —
- * your stylesheets key off whichever you pick:
- *
- * - Tailwind v4 manual dark mode: `@custom-variant dark (&:where(.dark, .dark *));`
- *   with `attribute="class"` (the default), or the `[data-theme=dark]` variant
- *   with `attribute="data-theme"`.
- * - Plain CSS / CSS variables: `.dark { --bg: … }` or `[data-theme="dark"] { … }`.
- *
- * `color-scheme` is set on `<html>` too, so native scrollbars and form controls
- * match. A choice made in another tab applies in this one.
- *
- * `<ThemeProvider>` inlines a tiny pre-hydration script that applies the stored
- * theme before first paint, so there is no flash of the wrong theme on SSR'd
- * pages. Add `suppressHydrationWarning` to `<html>` (the script mutates it
- * before React hydrates). Pass `nonce` under a strict Content-Security-Policy.
- * `<ThemeScript />` is also exported separately for placing in `<head>` when
- * the provider itself mounts late (e.g. lazily).
- *
- * @example
- * // 1. Wrap the app
- * <ThemeProvider>{children}</ThemeProvider>
- *
- * // 2. Consume
- * const { theme, resolvedTheme, setTheme } = useTheme();
- * <button onClick={() => setTheme("dark")}>Dark mode</button>
- */
-
 "use client";
 
 import {
@@ -38,71 +7,81 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useRef,
+  useSyncExternalStore,
 } from "react";
+import {
+  readStorageItem,
+  subscribeToStorageItem,
+  writeStorageItem,
+} from "../browser/web-storage.js";
+import { useMediaQuery } from "./use-media-query.js";
 
-export type ThemeChoiceType = "light" | "dark" | "system";
-export type ResolvedThemeType = "light" | "dark";
+const THEME_CHOICES = ["light", "dark", "system"] as const;
 
-interface ThemeContextValueProps {
-  theme: ThemeChoiceType;
-  resolvedTheme: ResolvedThemeType;
-  setTheme(next: ThemeChoiceType): void;
-}
+export type ThemeChoice = (typeof THEME_CHOICES)[number];
+export type ResolvedTheme = Exclude<ThemeChoice, "system">;
+/** How the resolved theme is written to `<html>`: a `.dark` class or a `data-theme` attribute. */
+export type ThemeAttribute = "class" | "data-theme";
 
-const ThemeContext = createContext<ThemeContextValueProps | undefined>(undefined);
+export type UseThemeResult = {
+  theme: ThemeChoice;
+  resolvedTheme: ResolvedTheme;
+  setTheme: (nextTheme: ThemeChoice) => void;
+};
 
-function getSystemPref(): ResolvedThemeType {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return "light";
-  }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-function getStored(storageKey: string, fallback: ThemeChoiceType): ThemeChoiceType {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const v = window.localStorage.getItem(storageKey);
-    if (v === "light" || v === "dark" || v === "system") return v;
-  } catch {
-    /* localStorage unavailable */
-  }
-  return fallback;
-}
-
-/** How the resolved theme is written to `<html>`: a `.dark` class or a
- * `data-theme` attribute (`[data-theme="dark"]` selectors). */
-export type ThemeAttributeType = "class" | "data-theme";
-
-function applyTheme(resolved: ResolvedThemeType, attribute: ThemeAttributeType) {
-  if (typeof document === "undefined") return;
-  const root = document.documentElement;
-  // Native UI — scrollbars, form controls, date pickers — follows color-scheme,
-  // not our class, and stays light in dark mode without it.
-  root.style.colorScheme = resolved;
-  if (attribute === "data-theme") {
-    root.setAttribute("data-theme", resolved);
-    return;
-  }
-  if (resolved === "dark") root.classList.add("dark");
-  else root.classList.remove("dark");
-}
-
-interface ThemeScriptProps {
+export type ThemeScriptProps = {
   /** localStorage key the choice persists under. Must match the provider's. */
   storageKey?: string;
   /** Theme used before a stored choice exists. Must match the provider's. */
-  defaultTheme?: ThemeChoiceType;
+  defaultTheme?: ThemeChoice;
   /** How the theme is written to `<html>`. Must match the provider's. */
-  attribute?: ThemeAttributeType;
+  attribute?: ThemeAttribute;
   /** The page's CSP nonce, so a strict Content-Security-Policy lets the script run. */
   nonce?: string;
+};
+
+export type ThemeProviderProps = ThemeScriptProps & {
+  children: ReactNode;
+};
+
+const ThemeContext = createContext<UseThemeResult | undefined>(undefined);
+
+const PREFERS_DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function isThemeChoice(value: unknown): value is ThemeChoice {
+  return THEME_CHOICES.some((choice) => choice === value);
+}
+
+function applyTheme(resolvedTheme: ResolvedTheme, attribute: ThemeAttribute) {
+  const root = document.documentElement;
+  // Native UI — scrollbars, form controls, date pickers — follows color-scheme,
+  // not our class, and stays light in dark mode without it.
+  root.style.colorScheme = resolvedTheme;
+  if (attribute === "data-theme") {
+    root.setAttribute("data-theme", resolvedTheme);
+    return;
+  }
+  root.classList.toggle("dark", resolvedTheme === "dark");
+}
+
+// JSON is valid JavaScript, but a "</script>" inside a string would still end
+// the inline script early; escaping "<" (and the two line separators older
+// engines reject) keeps any value inert.
+function toInlineScriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 /**
  * Inline pre-hydration script that applies the stored theme to `<html>` before
  * first paint. `<ThemeProvider>` renders it automatically; use this directly
  * only when the provider mounts too late to beat the first paint.
+ *
+ * Under a strict Content-Security-Policy, pass the page's `nonce`; a static
+ * page with no per-request nonce can allow the script by its hash instead.
  */
 export function ThemeScript({
   storageKey = "theme",
@@ -110,25 +89,39 @@ export function ThemeScript({
   attribute = "class",
   nonce,
 }: ThemeScriptProps) {
-  // Serialized IIFE mirror of getStored + getSystemPref + applyTheme — it must
-  // run before React loads, so it can't share their function objects.
-  const script = `(function(){try{var k=${JSON.stringify(storageKey)},a=${JSON.stringify(attribute)},d=${JSON.stringify(defaultTheme)};var s=null;try{s=localStorage.getItem(k)}catch(e){}var t=s==="light"||s==="dark"||s==="system"?s:d;var r=t==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t;var h=document.documentElement;h.style.colorScheme=r;if(a==="data-theme"){h.setAttribute("data-theme",r)}else if(r==="dark"){h.classList.add("dark")}}catch(e){}})();`;
-  // biome-ignore lint/security/noDangerouslySetInnerHtml: the script is built purely from JSON-serialized props
+  // A serialized mirror of the provider's read and applyTheme — it must run
+  // before React loads, so it can't share their function objects.
+  const script = `(function(){try{var k=${toInlineScriptJson(storageKey)},a=${toInlineScriptJson(attribute)},d=${toInlineScriptJson(defaultTheme)};var s=null;try{s=localStorage.getItem(k)}catch(e){}var t=s==="light"||s==="dark"||s==="system"?s:d;var r=t==="system"?(matchMedia("${PREFERS_DARK_QUERY}").matches?"dark":"light"):t;var h=document.documentElement;h.style.colorScheme=r;if(a==="data-theme"){h.setAttribute("data-theme",r)}else if(r==="dark"){h.classList.add("dark")}}catch(e){}})();`;
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: the script inlines only JSON with "<" escaped
   return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: script }} />;
 }
 
-interface ThemeProviderProps {
-  children: ReactNode;
-  /** localStorage key the choice persists under. */
-  storageKey?: string;
-  /** Theme used before a stored choice exists. */
-  defaultTheme?: ThemeChoiceType;
-  /** How the theme is written to `<html>`. Default: a `.dark` class. */
-  attribute?: ThemeAttributeType;
-  /** The page's CSP nonce, passed to the inline pre-paint script. */
-  nonce?: string;
-}
+// Nothing to subscribe to: the answer changes once, between hydration and the next render.
+const subscribeToHydration = () => () => {};
 
+/**
+ * Light, dark and system theme management for any React app, independent of
+ * framework and CSS library. The user's choice persists in localStorage,
+ * `"system"` follows the OS `prefers-color-scheme` live, and the resolved theme
+ * is written to `<html>` as either a `.dark` class or a `data-theme` attribute;
+ * your stylesheets key off whichever you pick:
+ *
+ * - Tailwind v4 manual dark mode: `@custom-variant dark (&:where(.dark, .dark *));`
+ *   with `attribute="class"` (the default), or the `[data-theme=dark]` variant
+ *   with `attribute="data-theme"`.
+ * - Plain CSS or CSS variables: `.dark { --bg: … }` or `[data-theme="dark"] { … }`.
+ *
+ * `color-scheme` is set on `<html>` too, so native scrollbars and form controls
+ * match. A choice made in another tab applies in this one.
+ *
+ * `<ThemeProvider>` renders `<ThemeScript>`, which applies the stored theme
+ * before first paint, so server-rendered pages don't flash the wrong theme.
+ * Add `suppressHydrationWarning` to `<html>` (the script changes it before
+ * React hydrates), and pass `nonce` under a strict Content-Security-Policy.
+ *
+ * @example
+ * <ThemeProvider>{children}</ThemeProvider>
+ */
 export function ThemeProvider({
   children,
   storageKey = "theme",
@@ -136,58 +129,49 @@ export function ThemeProvider({
   attribute = "class",
   nonce,
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = useState<ThemeChoiceType>(defaultTheme);
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedThemeType>("light");
-
-  const applyChoice = useCallback(
-    (choice: ThemeChoiceType) => {
-      const resolved: ResolvedThemeType = choice === "system" ? getSystemPref() : choice;
-      setThemeState(choice);
-      setResolvedTheme(resolved);
-      applyTheme(resolved, attribute);
-    },
-    [attribute],
+  // A choice storage refused (full or blocked), held for this page instead.
+  const unsavedChoiceRef = useRef<{ storageKey: string; choice: ThemeChoice } | null>(
+    null,
   );
 
-  useEffect(() => {
-    applyChoice(getStored(storageKey, defaultTheme));
-  }, [storageKey, defaultTheme, applyChoice]);
+  const subscribe = useCallback(
+    (onChange: () => void) => subscribeToStorageItem("local", storageKey, onChange),
+    [storageKey],
+  );
+  const getStoredChoice = useCallback((): ThemeChoice | null => {
+    const unsaved = unsavedChoiceRef.current;
+    if (unsaved?.storageKey === storageKey) return unsaved.choice;
+    const stored = readStorageItem("local", storageKey);
+    return isThemeChoice(stored) ? stored : null;
+  }, [storageKey]);
+  const storedChoice = useSyncExternalStore(subscribe, getStoredChoice, () => null);
 
-  useEffect(() => {
-    if (theme !== "system" || typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => {
-      const r: ResolvedThemeType = mq.matches ? "dark" : "light";
-      setResolvedTheme(r);
-      applyTheme(r, attribute);
-    };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [theme, attribute]);
+  const theme = storedChoice ?? defaultTheme;
+  const prefersDark = useMediaQuery(PREFERS_DARK_QUERY);
+  const resolvedTheme: ResolvedTheme =
+    theme === "system" ? (prefersDark ? "dark" : "light") : theme;
 
-  // A choice made in another tab applies here too. The event never fires in
-  // the tab that wrote, so there's no echo of our own setTheme.
+  // The hydration pass renders the server's guess; ThemeScript has already
+  // applied the real theme, so leave <html> alone until the client values land.
+  const isHydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === storageKey) applyChoice(getStored(storageKey, defaultTheme));
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [storageKey, defaultTheme, applyChoice]);
+    if (isHydrated) applyTheme(resolvedTheme, attribute);
+  }, [isHydrated, resolvedTheme, attribute]);
 
   const setTheme = useCallback(
-    (next: ThemeChoiceType) => {
-      try {
-        window.localStorage.setItem(storageKey, next);
-      } catch {
-        /* persistence is best-effort */
-      }
-      applyChoice(next);
+    (nextTheme: ThemeChoice) => {
+      unsavedChoiceRef.current = { storageKey, choice: nextTheme };
+      if (writeStorageItem("local", storageKey, nextTheme))
+        unsavedChoiceRef.current = null;
     },
-    [storageKey, applyChoice],
+    [storageKey],
   );
 
-  // Memoised, so consumers re-render when the theme changes, not on every provider render.
+  // Memoized, so consumers re-render when the theme changes, not on every provider render.
   const value = useMemo(
     () => ({ theme, resolvedTheme, setTheme }),
     [theme, resolvedTheme, setTheme],
@@ -206,8 +190,16 @@ export function ThemeProvider({
   );
 }
 
-export function useTheme(): ThemeContextValueProps {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error("useTheme must be used inside <ThemeProvider>");
-  return ctx;
+/**
+ * The current theme choice, the theme it resolves to, and a setter. Throws
+ * outside a `<ThemeProvider>`.
+ *
+ * @example
+ * const { theme, resolvedTheme, setTheme } = useTheme();
+ * <button type="button" onClick={() => setTheme("dark")}>Dark mode</button>
+ */
+export function useTheme(): UseThemeResult {
+  const context = useContext(ThemeContext);
+  if (!context) throw new Error("useTheme must be used inside <ThemeProvider>");
+  return context;
 }

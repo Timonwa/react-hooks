@@ -1,30 +1,40 @@
-import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+// @ts-expect-error — @types/react-dom isn't a dependency; typed locally below.
+import { renderToString as renderToStringUntyped } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type CookieConsentAdapter,
   createVanillaCookieConsentAdapter,
   useCookieConsent,
 } from "../index.js";
 
+const renderToString = renderToStringUntyped as (node: ReactNode) => string;
+
+function createFakeAdapter(accepted: Record<string, boolean | null>) {
+  const listeners = new Set<() => void>();
+  const adapter: CookieConsentAdapter = {
+    readCategory: (category) => accepted[category] ?? null,
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+  };
+  const notifyListeners = () => {
+    for (const listener of listeners) listener();
+  };
+  return { adapter, notifyListeners };
+}
+
 describe("useCookieConsent", () => {
-  function makeAdapter(accepted: Record<string, boolean | null>) {
-    const listeners = new Set<() => void>();
-    const adapter: CookieConsentAdapter = {
-      readCategory: (category) => accepted[category] ?? null,
-      subscribe: (onChange) => {
-        listeners.add(onChange);
-        return () => listeners.delete(onChange);
-      },
-    };
-    const notify = () => {
-      for (const listener of listeners) listener();
-    };
-    return { adapter, notify };
-  }
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("returns caller-defined categories, null before the CMP answers, live after", () => {
     const accepted: Record<string, boolean | null> = { analytics: null, marketing: null };
-    const { adapter, notify } = makeAdapter(accepted);
+    const { adapter, notifyListeners } = createFakeAdapter(accepted);
     const { result } = renderHook(() =>
       useCookieConsent(["analytics", "marketing"], adapter),
     );
@@ -32,74 +42,86 @@ describe("useCookieConsent", () => {
 
     accepted.analytics = true;
     accepted.marketing = false;
-    act(() => notify());
+    act(() => notifyListeners());
     expect(result.current).toEqual({ analytics: true, marketing: false });
   });
 
+  it("reads every category as null on the server", () => {
+    const { adapter } = createFakeAdapter({ analytics: true });
+    function Probe() {
+      const consent = useCookieConsent(["analytics"], adapter);
+      return createElement("span", null, String(consent.analytics));
+    }
+    expect(renderToString(createElement(Probe))).toContain("null");
+  });
+
+  it("keeps the same record while nothing changes", () => {
+    const { adapter, notifyListeners } = createFakeAdapter({ analytics: true });
+    const { result } = renderHook(() => useCookieConsent(["analytics"], adapter));
+    const firstConsent = result.current;
+    act(() => notifyListeners());
+    expect(result.current).toBe(firstConsent);
+  });
+
   it("the default adapter reads the vanilla-cookieconsent global and its events", () => {
-    (window as { CookieConsent?: unknown }).CookieConsent = {
-      acceptedCategory: (c: string) => c === "necessary",
-    };
-    const { result, unmount } = renderHook(() =>
-      useCookieConsent(["necessary", "analytics"]),
-    );
+    vi.stubGlobal("CookieConsent", {
+      acceptedCategory: (category: string) => category === "necessary",
+    });
+    const { result } = renderHook(() => useCookieConsent(["necessary", "analytics"]));
     expect(result.current).toEqual({ necessary: true, analytics: false });
 
-    (window as { CookieConsent?: unknown }).CookieConsent = {
-      acceptedCategory: () => true,
-    };
+    vi.stubGlobal("CookieConsent", { acceptedCategory: () => true });
     act(() => void window.dispatchEvent(new Event("cc:onChange")));
     expect(result.current).toEqual({ necessary: true, analytics: true });
-
-    unmount();
-    delete (window as { CookieConsent?: unknown }).CookieConsent;
   });
 
   it("the default adapter degrades to null when no CMP global exists", () => {
-    delete (window as { CookieConsent?: unknown }).CookieConsent;
     const { result } = renderHook(() => useCookieConsent(["analytics", "marketing"]));
     expect(result.current).toEqual({ analytics: null, marketing: null });
   });
 
-  it("re-hydrates when the category list changes", () => {
-    const accepted: Record<string, boolean | null> = {
-      analytics: true,
-      marketing: false,
-    };
-    const { adapter } = makeAdapter(accepted);
+  it("the default adapter ignores a global that isn't the CookieConsent API", () => {
+    vi.stubGlobal("CookieConsent", { somethingElse: true });
+    const { result } = renderHook(() => useCookieConsent(["analytics"]));
+    expect(result.current).toEqual({ analytics: null });
+  });
+
+  it("re-reads when the category list changes", () => {
+    const { adapter } = createFakeAdapter({ analytics: true, marketing: false });
     const { result, rerender } = renderHook(
-      ({ cats }) => useCookieConsent(cats, adapter),
-      { initialProps: { cats: ["analytics"] } },
+      ({ categories }) => useCookieConsent(categories, adapter),
+      { initialProps: { categories: ["analytics"] } },
     );
     expect(result.current).toEqual({ analytics: true });
 
-    rerender({ cats: ["analytics", "marketing"] });
+    rerender({ categories: ["analytics", "marketing"] });
     expect(result.current).toEqual({ analytics: true, marketing: false });
   });
 
   it("reads a passed vanilla-cookieconsent instance (the ESM build path)", () => {
-    delete (window as { CookieConsent?: unknown }).CookieConsent;
-    let analyticsAccepted = false;
+    let isAnalyticsAccepted = false;
     const instance = {
-      acceptedCategory: (c: string) => c === "analytics" && analyticsAccepted,
+      acceptedCategory: (category: string) =>
+        category === "analytics" && isAnalyticsAccepted,
     };
     const adapter = createVanillaCookieConsentAdapter(instance);
     const { result } = renderHook(() => useCookieConsent(["analytics"], adapter));
     expect(result.current).toEqual({ analytics: false });
 
     // The adapter also listens on document — some builds dispatch there.
-    analyticsAccepted = true;
+    isAnalyticsAccepted = true;
     act(() => void document.dispatchEvent(new Event("cc:onConsent")));
     expect(result.current).toEqual({ analytics: true });
   });
 
   it("re-wires the subscription when the adapter identity changes", () => {
-    const firstUnsub = vi.fn();
+    const firstUnsubscribe = vi.fn();
     const firstAdapter: CookieConsentAdapter = {
       readCategory: () => false,
-      subscribe: () => firstUnsub,
+      subscribe: () => firstUnsubscribe,
     };
-    const second = makeAdapter({ analytics: true });
+    const accepted: Record<string, boolean | null> = { analytics: true };
+    const second = createFakeAdapter(accepted);
     const { result, rerender } = renderHook(
       ({ adapter }) => useCookieConsent(["analytics"], adapter),
       { initialProps: { adapter: firstAdapter } },
@@ -107,12 +129,13 @@ describe("useCookieConsent", () => {
     expect(result.current).toEqual({ analytics: false });
 
     rerender({ adapter: second.adapter });
-    expect(firstUnsub).toHaveBeenCalledTimes(1); // old adapter released
+    expect(firstUnsubscribe).toHaveBeenCalledTimes(1); // old adapter released
     expect(result.current).toEqual({ analytics: true }); // re-read through the new one
 
-    // The new subscription is live too.
-    act(() => second.notify());
-    expect(result.current).toEqual({ analytics: true });
+    // The new subscription is live: a change it reports reaches the hook.
+    accepted.analytics = false;
+    act(() => second.notifyListeners());
+    expect(result.current).toEqual({ analytics: false });
   });
 
   it("unsubscribes from the adapter on unmount", () => {

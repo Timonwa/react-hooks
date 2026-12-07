@@ -1,5 +1,9 @@
-export { useClickOutside } from "./use-click-outside.js";
-export { useEscapeKey } from "./use-escape-key.js";
-export { useMountTransition } from "./use-mount-transition.js";
-export { useOverlayDismiss } from "./use-overlay-dismiss.js";
-export { useReturnFocus } from "./use-return-focus.js";
+export { type UseClickOutsideOptions, useClickOutside } from "./use-click-outside.js";
+export { type UseEscapeKeyOptions, useEscapeKey } from "./use-escape-key.js";
+export { type UseModalOverlayOptions, useModalOverlay } from "./use-modal-overlay.js";
+export {
+  type UseMountTransitionOptions,
+  type UseMountTransitionResult,
+  useMountTransition,
+} from "./use-mount-transition.js";
+export { type UseReturnFocusOptions, useReturnFocus } from "./use-return-focus.js";

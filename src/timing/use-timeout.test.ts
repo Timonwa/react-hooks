@@ -22,26 +22,26 @@ describe("useTimeout", () => {
 
   it("does nothing while the delay is null, and starts when it's set", () => {
     const callback = vi.fn();
-    const { rerender } = renderHook(({ delay }) => useTimeout(callback, delay), {
-      initialProps: { delay: null as number | null },
+    const { rerender } = renderHook(({ delayMs }) => useTimeout(callback, delayMs), {
+      initialProps: { delayMs: null as number | null },
     });
     act(() => void vi.advanceTimersByTime(5000));
     expect(callback).not.toHaveBeenCalled();
-    rerender({ delay: 300 });
+    rerender({ delayMs: 300 });
     act(() => void vi.advanceTimersByTime(300));
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
   it("restarts the wait when the delay changes, and stops when it becomes null", () => {
     const callback = vi.fn();
-    const { rerender } = renderHook(({ delay }) => useTimeout(callback, delay), {
-      initialProps: { delay: 500 as number | null },
+    const { rerender } = renderHook(({ delayMs }) => useTimeout(callback, delayMs), {
+      initialProps: { delayMs: 500 as number | null },
     });
     act(() => void vi.advanceTimersByTime(400));
-    rerender({ delay: 1000 });
+    rerender({ delayMs: 1000 });
     act(() => void vi.advanceTimersByTime(999));
     expect(callback).not.toHaveBeenCalled();
-    rerender({ delay: null });
+    rerender({ delayMs: null });
     act(() => void vi.advanceTimersByTime(5000));
     expect(callback).not.toHaveBeenCalled();
   });
@@ -64,29 +64,31 @@ describe("useTimeout", () => {
   });
 
   it("calls the latest callback without restarting the wait", () => {
-    const first = vi.fn();
-    const second = vi.fn();
+    const firstCallback = vi.fn();
+    const secondCallback = vi.fn();
     const { rerender } = renderHook(({ callback }) => useTimeout(callback, 500), {
-      initialProps: { callback: first },
+      initialProps: { callback: firstCallback },
     });
     act(() => void vi.advanceTimersByTime(300));
-    rerender({ callback: second });
+    rerender({ callback: secondCallback });
     act(() => void vi.advanceTimersByTime(200));
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(firstCallback).not.toHaveBeenCalled();
+    expect(secondCallback).toHaveBeenCalledTimes(1);
   });
 
-  it("stops a pending timer on cancel() and on unmount", () => {
+  it("stops a pending timer on cancel()", () => {
     const callback = vi.fn();
     const { result } = renderHook(() => useTimeout(callback, 500));
     act(() => result.current());
     act(() => void vi.advanceTimersByTime(1000));
     expect(callback).not.toHaveBeenCalled();
+  });
 
-    const other = vi.fn();
-    const { unmount } = renderHook(() => useTimeout(other, 500));
+  it("stops a pending timer on unmount", () => {
+    const callback = vi.fn();
+    const { unmount } = renderHook(() => useTimeout(callback, 500));
     unmount();
     act(() => void vi.advanceTimersByTime(1000));
-    expect(other).not.toHaveBeenCalled();
+    expect(callback).not.toHaveBeenCalled();
   });
 });

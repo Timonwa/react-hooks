@@ -1,124 +1,141 @@
+"use client";
+
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  readStorageItem,
+  type StorageArea,
+  subscribeToStorageItem,
+  writeStorageItem,
+} from "./web-storage.js";
+
+export type UseStoredStateOptions<T> = {
+  storage?: StorageArea;
+  parse?: (raw: unknown) => T;
+};
+
+export type UseStoredStateResult<T> = readonly [
+  T,
+  (next: SetStateAction<T>) => void,
+  boolean,
+];
+
+type StoredItem<T> = { isFound: true; value: T } | { isFound: false };
+
+function parseStoredItem<T>(
+  raw: string | null,
+  parse: ((raw: unknown) => T) | undefined,
+): StoredItem<T> {
+  if (raw === null) return { isFound: false };
+  try {
+    const json: unknown = JSON.parse(raw);
+    // Without a parser the stored JSON is trusted to be a T, as documented.
+    return { isFound: true, value: parse ? parse(json) : (json as T) };
+  } catch {
+    // Not JSON, or rejected by `parse`: written by something else or an older build.
+    return { isFound: false };
+  }
+}
+
+function isUpdater<T>(next: SetStateAction<T>): next is (previous: T) => T {
+  return typeof next === "function";
+}
+
+// Nothing to subscribe to: the answer changes once, between hydration and the next render.
+const subscribeToHydration = () => () => {};
+
+type SnapshotCache<T> = { area: StorageArea; key: string; raw: string | null; value: T };
+
 /**
- * @description `useState` that survives a refresh, persisted as JSON in
- * localStorage (or sessionStorage) and kept in step across tabs.
+ * `useState` that survives a refresh, persisted as JSON in localStorage (or
+ * sessionStorage) and kept in step across components and tabs.
+ *
+ * Don't store tokens or personal data here: any script on the page can read
+ * Web Storage.
  *
  * @param key - The storage key
  * @param fallback - The value before anything is stored, and on the server
  * @param options.storage - `"local"` (default) or `"session"` — session ends when the tab closes
- * @returns `[value, setValue, isLoaded]` — `isLoaded` is false until storage has been read
+ * @param options.parse - Checks the parsed JSON and returns it typed, or throws to fall back (default: trust the JSON)
+ * @returns `[value, setValue, isLoaded]` — `isLoaded` is false on the server and while hydrating
  *
  * @example
  * const [cart, setCart, isLoaded] = useStoredState<CartItem[]>("cart", []);
  * setCart((items) => [...items, item]);
+ *
+ * @example
+ * const [count] = useStoredState("count", 0, {
+ *   parse: (raw) => (typeof raw === "number" ? raw : 0),
+ * });
  */
-
-"use client";
-
-import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
-
-type StorageKind = "local" | "session";
-
-function getStorage(kind: StorageKind): Storage | null {
-  try {
-    return kind === "session" ? window.sessionStorage : window.localStorage;
-  } catch {
-    // Some privacy modes throw on access rather than returning null.
-    return null;
-  }
-}
-
-function read<T>(storage: Storage | null, key: string): { found: boolean; value?: T } {
-  try {
-    const stored = storage?.getItem(key);
-    if (stored === null || stored === undefined) return { found: false };
-    return { found: true, value: JSON.parse(stored) as T };
-  } catch {
-    // Not JSON — written by something else, or an older build. Treat as absent.
-    return { found: false };
-  }
-}
-
-// Same-tab counterpart of the "storage" event, which only reaches other tabs.
-const SAME_TAB_EVENT = "timonwa:stored-state";
-
-type SameTabDetail = {
-  key: string;
-  storage: StorageKind;
-  value: unknown;
-  source: object;
-};
-
 export function useStoredState<T>(
   key: string,
   fallback: T,
-  { storage = "local" }: { storage?: StorageKind } = {},
-): readonly [T, (next: SetStateAction<T>) => void, boolean] {
-  const [value, setValue] = useState<T>(fallback);
-  const [isLoaded, setIsLoaded] = useState(false);
-  // The latest value, so a functional update can be resolved in the setter
-  // itself — state updaters must stay pure, and writing storage isn't.
-  const valueRef = useRef(fallback);
-  const self = useRef({}).current;
-
-  const accept = useCallback((next: T) => {
-    valueRef.current = next;
-    setValue(next);
-  }, []);
-
-  // Read in an effect, not during render: a prerendered page has the fallback
-  // in its HTML, and reading storage while rendering would break hydration.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fallback is the initial value only.
+  { storage = "local", parse }: UseStoredStateOptions<T> = {},
+): UseStoredStateResult<T> {
+  const parseRef = useRef(parse);
+  const fallbackRef = useRef(fallback);
   useEffect(() => {
-    const stored = read<T>(getStorage(storage), key);
-    accept(stored.found ? (stored.value as T) : fallback);
-    setIsLoaded(true);
-  }, [key, storage, accept]);
+    parseRef.current = parse;
+    fallbackRef.current = fallback;
+  });
+  // The server and the hydration pass both render the first fallback, so they agree.
+  const [serverFallback] = useState(fallback);
 
-  // Other tabs (the "storage" event) and other components in this tab (our own
-  // event) writing the same key.
-  useEffect(() => {
-    const target = getStorage(storage);
-    const onStorage = (event: StorageEvent) => {
-      if (event.storageArea !== target || event.key !== key) return;
-      const stored = read<T>(target, key);
-      if (stored.found) accept(stored.value as T);
-    };
-    const onSameTab = (event: Event) => {
-      const detail = (event as CustomEvent<SameTabDetail>).detail;
-      if (detail.source === self || detail.key !== key || detail.storage !== storage)
-        return;
-      accept(detail.value as T);
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener(SAME_TAB_EVENT, onSameTab);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener(SAME_TAB_EVENT, onSameTab);
-    };
-  }, [key, storage, accept, self]);
+  // A value storage refused (full or blocked), held for this component instead.
+  const unsavedRef = useRef<{ area: StorageArea; key: string; raw: string } | null>(null);
+  // Same text, same value: parsing afresh on every read would return a new
+  // object each time, which useSyncExternalStore treats as a change.
+  const snapshotRef = useRef<SnapshotCache<T> | null>(null);
 
-  // Written in the setter, not an effect on `value`: that effect would run in
-  // the same commit as the read with the fallback in hand and overwrite storage.
-  const set = useCallback(
-    (next: SetStateAction<T>) => {
-      const resolved =
-        typeof next === "function"
-          ? (next as (previous: T) => T)(valueRef.current)
-          : next;
-      accept(resolved);
-      try {
-        getStorage(storage)?.setItem(key, JSON.stringify(resolved));
-      } catch {
-        // Full or blocked — the value still holds for this page.
-      }
-      window.dispatchEvent(
-        new CustomEvent<SameTabDetail>(SAME_TAB_EVENT, {
-          detail: { key, storage, value: resolved, source: self },
-        }),
-      );
-    },
-    [key, storage, accept, self],
+  const subscribe = useCallback(
+    (onChange: () => void) => subscribeToStorageItem(storage, key, onChange),
+    [storage, key],
   );
 
-  return [value, set, isLoaded] as const;
+  const getSnapshot = useCallback((): T => {
+    const unsaved = unsavedRef.current;
+    const raw =
+      unsaved?.area === storage && unsaved.key === key
+        ? unsaved.raw
+        : readStorageItem(storage, key);
+    const cached = snapshotRef.current;
+    if (cached?.area === storage && cached.key === key && cached.raw === raw) {
+      return cached.value;
+    }
+    const stored = parseStoredItem(raw, parseRef.current);
+    const value = stored.isFound ? stored.value : fallbackRef.current;
+    snapshotRef.current = { area: storage, key, raw, value };
+    return value;
+  }, [storage, key]);
+
+  const value = useSyncExternalStore(subscribe, getSnapshot, () => serverFallback);
+  const isLoaded = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
+
+  const setValue = useCallback(
+    (next: SetStateAction<T>) => {
+      // Resolved here, not in a state updater: updaters must stay pure, and
+      // writing storage isn't.
+      const resolved = isUpdater(next) ? next(getSnapshot()) : next;
+      const raw = JSON.stringify(resolved);
+      // Set before writing, so this component reads the value back even if
+      // storage refuses it, and keeps the caller's own object.
+      unsavedRef.current = { area: storage, key, raw };
+      snapshotRef.current = { area: storage, key, raw, value: resolved };
+      if (writeStorageItem(storage, key, raw)) unsavedRef.current = null;
+    },
+    [storage, key, getSnapshot],
+  );
+
+  return [value, setValue, isLoaded] as const;
 }

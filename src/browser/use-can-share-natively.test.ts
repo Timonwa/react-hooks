@@ -12,6 +12,7 @@ describe("useCanShareNatively", () => {
   afterEach(() => {
     cleanup();
     stubNavigator(undefined, undefined);
+    vi.unstubAllGlobals();
   });
 
   it("is true on a touch device with navigator.share", () => {
@@ -30,6 +31,21 @@ describe("useCanShareNatively", () => {
 
   it("is false without navigator.share", () => {
     mockMatchMedia(true);
+    const { result } = renderHook(() => useCanShareNatively());
+    expect(result.current).toBe(false);
+  });
+
+  it("is true for a payload where the browser has no canShare to ask", () => {
+    mockMatchMedia(true);
+    stubNavigator(vi.fn());
+    const { result } = renderHook(() =>
+      useCanShareNatively({ url: "https://example.com" }),
+    );
+    expect(result.current).toBe(true);
+  });
+
+  it("is false where matchMedia doesn't exist", () => {
+    stubNavigator(vi.fn());
     const { result } = renderHook(() => useCanShareNatively());
     expect(result.current).toBe(false);
   });

@@ -1,5 +1,13 @@
+"use client";
+
+import { useCallback, useEffect, useRef } from "react";
+
+// Browsers fire any setTimeout above this (about 24.8 days) immediately, so
+// longer waits are chained in steps of at most this size.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /**
- * @description Runs `callback` once, `delayMs` after it's set — for redirects
+ * Runs `callback` once, `delayMs` after it's set — for redirects
  * after a pause, spinners shown only when loading is slow, and state that
  * changes when a deadline passes. Pass `null` to hold it off.
  *
@@ -12,15 +20,6 @@
  * const [isSlow, setIsSlow] = useState(false);
  * useTimeout(() => setIsSlow(true), isLoading ? 300 : null);
  */
-
-"use client";
-
-import { useCallback, useEffect, useRef } from "react";
-
-// Browsers fire any setTimeout above this (about 24.8 days) immediately, so
-// longer waits are chained in steps of at most this size.
-const MAX_TIMEOUT_MS = 2_147_483_647;
-
 export function useTimeout(callback: () => void, delayMs: number | null): () => void {
   const callbackRef = useRef(callback);
   useEffect(() => {

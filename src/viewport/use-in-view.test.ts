@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useInView } from "../index.js";
 
 type Callback = (entries: Partial<IntersectionObserverEntry>[]) => void;
@@ -25,7 +25,7 @@ class FakeIntersectionObserver {
   }
 }
 
-function report(isIntersecting: boolean, top = 0) {
+function reportIntersection(isIntersecting: boolean, top = 0) {
   const observer = observers.at(-1);
   act(() =>
     observer?.callback([{ isIntersecting, boundingClientRect: { top } as DOMRect }]),
@@ -44,30 +44,30 @@ describe("useInView", () => {
 
   beforeEach(() => {
     observers.length = 0;
-    window.IntersectionObserver =
-      FakeIntersectionObserver as unknown as typeof IntersectionObserver;
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     element = document.createElement("div");
     element.id = "hero";
     document.body.append(element);
   });
   afterEach(() => {
     cleanup();
-    element.remove();
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
   });
 
   it("starts false, then follows the observer", () => {
     const { result } = renderAttached(element);
     expect(result.current).toMatchObject({ isInView: false, hasScrolledPast: false });
 
-    report(true);
+    reportIntersection(true);
     expect(result.current.isInView).toBe(true);
-    report(false, 800);
+    reportIntersection(false, 800);
     expect(result.current).toMatchObject({ isInView: false, hasScrolledPast: false });
   });
 
   it("reports scrolled past only when the element left above the viewport", () => {
     const { result } = renderAttached(element);
-    report(false, -50);
+    reportIntersection(false, -50);
     expect(result.current).toMatchObject({ isInView: false, hasScrolledPast: true });
   });
 
@@ -86,14 +86,22 @@ describe("useInView", () => {
 
   it("disconnects after the first sighting when once is set", () => {
     const { result } = renderAttached(element, { once: true });
-    report(true);
+    reportIntersection(true);
     expect(observers.at(-1)?.disconnected).toBe(true);
     expect(result.current.isInView).toBe(true);
   });
 
-  it("doesn't observe while disabled or when the element is missing", () => {
+  it("doesn't observe while disabled", () => {
     renderAttached(element, { enabled: false });
+    expect(observers).toHaveLength(0);
+  });
+
+  it("doesn't observe when no element has the target id", () => {
     renderHook(() => useInView({ targetId: "missing" }));
+    expect(observers).toHaveLength(0);
+  });
+
+  it("doesn't observe before the ref is attached", () => {
     renderHook(() => useInView());
     expect(observers).toHaveLength(0);
   });
@@ -112,8 +120,7 @@ describe("useInView", () => {
   });
 
   it("reports in view where IntersectionObserver is missing", () => {
-    // @ts-expect-error -- simulating an environment without the API
-    window.IntersectionObserver = undefined;
+    vi.stubGlobal("IntersectionObserver", undefined);
     const { result } = renderAttached(element);
     expect(result.current.isInView).toBe(true);
   });

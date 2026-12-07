@@ -3,6 +3,12 @@ export {
   type CookieConsentAdapter,
   createVanillaCookieConsentAdapter,
   PageTitleProvider,
+  type PageTitleProviderProps,
+  type UseCookieConsentResult,
+  type UsePageTitleResult,
+  type UseStoredStateOptions,
+  type UseStoredStateResult,
+  type UseVisibilityChangeOptions,
   useBeforeUnload,
   useCanShareNatively,
   useCookieConsent,
@@ -12,34 +18,49 @@ export {
   useVisibilityChange,
 } from "./browser/index.js";
 export {
+  type UseCopyFeedbackResult,
   useCopyFeedback,
   useObjectUrl,
   useObjectUrlMap,
 } from "./files/index.js";
 export {
+  type ElementRefObject,
   type UseFormErrorScrollOptions,
+  type UseFormErrorScrollResult,
   type UseScrollIntoViewOptions,
+  type UseScrollIntoViewResult,
   useFormErrorScroll,
   useScrollIntoView,
 } from "./forms/index.js";
 export {
+  type UseClickOutsideOptions,
+  type UseEscapeKeyOptions,
+  type UseModalOverlayOptions,
+  type UseMountTransitionOptions,
+  type UseMountTransitionResult,
+  type UseReturnFocusOptions,
   useClickOutside,
   useEscapeKey,
+  useModalOverlay,
   useMountTransition,
-  useOverlayDismiss,
   useReturnFocus,
 } from "./overlays/index.js";
 export {
-  type ResolvedThemeType,
-  type ThemeAttributeType,
-  type ThemeChoiceType,
+  type ResolvedTheme,
+  type ThemeAttribute,
+  type ThemeChoice,
   ThemeProvider,
+  type ThemeProviderProps,
   ThemeScript,
+  type ThemeScriptProps,
+  type UseThemeResult,
   useMediaQuery,
   usePrefersReducedMotion,
   useTheme,
 } from "./theming/index.js";
 export {
+  type UseCountdownResult,
+  type UsePollWhileVisibleOptions,
   useCountdown,
   useDebouncedValue,
   usePollWhileVisible,
@@ -47,7 +68,9 @@ export {
 } from "./timing/index.js";
 export {
   type InViewState,
+  type UseActiveSectionOptions,
   type UseInViewOptions,
+  type UseInViewResult,
   useActiveSection,
   useInView,
 } from "./viewport/index.js";

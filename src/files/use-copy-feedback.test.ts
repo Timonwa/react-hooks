@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { copyTextToClipboard } from "@timonwa/app-utilities/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCopyFeedback } from "../index.js";
@@ -13,7 +13,10 @@ describe("useCopyFeedback", () => {
     vi.mocked(copyTextToClipboard).mockClear();
     vi.mocked(copyTextToClipboard).mockResolvedValue(true);
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("flags the copied key and clears it after feedbackMs", async () => {
     const { result } = renderHook(() => useCopyFeedback(2000));
@@ -30,11 +33,11 @@ describe("useCopyFeedback", () => {
   it("reports a failed write and sets no feedback", async () => {
     vi.mocked(copyTextToClipboard).mockResolvedValue(false);
     const { result } = renderHook(() => useCopyFeedback());
-    let succeeded = true;
+    let isSaved = true;
     await act(async () => {
-      succeeded = await result.current.copy("hello");
+      isSaved = await result.current.copy("hello");
     });
-    expect(succeeded).toBe(false);
+    expect(isSaved).toBe(false);
     expect(result.current.isCopied()).toBe(false);
   });
 
@@ -51,11 +54,11 @@ describe("useCopyFeedback", () => {
 
   it("resolves true and passes the text through to the clipboard", async () => {
     const { result } = renderHook(() => useCopyFeedback());
-    let succeeded = false;
+    let isSaved = false;
     await act(async () => {
-      succeeded = await result.current.copy("invite-url");
+      isSaved = await result.current.copy("invite-url");
     });
-    expect(succeeded).toBe(true);
+    expect(isSaved).toBe(true);
     expect(copyTextToClipboard).toHaveBeenCalledWith("invite-url");
   });
 
@@ -75,5 +78,46 @@ describe("useCopyFeedback", () => {
     expect(result.current.isCopied("row-2")).toBe(true);
     act(() => vi.advanceTimersByTime(1000));
     expect(result.current.isCopied("row-2")).toBe(false);
+  });
+
+  it("restarts the wait when the same key is copied again", async () => {
+    const { result } = renderHook(() => useCopyFeedback(2000));
+    await act(async () => {
+      await result.current.copy("a", "row-1");
+    });
+    act(() => vi.advanceTimersByTime(1500));
+    await act(async () => {
+      await result.current.copy("a", "row-1");
+    });
+
+    // The first copy's timer would have cleared it here.
+    act(() => vi.advanceTimersByTime(1000));
+    expect(result.current.isCopied("row-1")).toBe(true);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(result.current.isCopied("row-1")).toBe(false);
+  });
+
+  it("leaves no timer running after unmount", async () => {
+    const { result, unmount } = renderHook(() => useCopyFeedback());
+    await act(async () => {
+      await result.current.copy("hello");
+    });
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts no timer when the copy resolves after unmount", async () => {
+    let resolveCopy: (isSaved: boolean) => void = () => {};
+    vi.mocked(copyTextToClipboard).mockReturnValue(
+      new Promise((resolve) => {
+        resolveCopy = resolve;
+      }),
+    );
+    const { result, unmount } = renderHook(() => useCopyFeedback());
+    const pendingCopy = result.current.copy("hello");
+    unmount();
+    resolveCopy(true);
+    await expect(pendingCopy).resolves.toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

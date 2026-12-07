@@ -1,29 +1,30 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
 /**
- * @description Maintains a map of object URLs for a dynamic list of files —
- * creates a URL when an item first appears, revokes it when the item leaves the
- * list, and revokes everything on unmount. Safe for upload queues / duplicate
- * lists where items are added and removed over time.
+ * Maintains a map of object URLs for a dynamic list of files: creates a URL
+ * when an item first appears, revokes it when the item leaves the list, and revokes everything on unmount. Safe for upload queues and
+ * duplicate lists where items are added and removed over time.
+ *
+ * Render the URLs only in `<img>`, `<video>` or `<audio>`: a picked SVG or
+ * HTML file opened as a page runs its own script on your origin.
  *
  * Pass stable (module-level or memoized) `getId` / `getFile` accessors so the
  * reconciliation effect only re-runs when `items` actually changes.
  *
  * @param items - The current list of items
  * @param getId - Stable unique id for an item (used as the map key)
- * @param getFile - The Blob/File to create an object URL for
+ * @param getFile - The Blob or File to create an object URL for
  * @returns A record of id → object URL
  *
  * @example
- * const getId = (i: QueueItem) => i.id;
- * const getFile = (i: QueueItem) => i.file;
+ * const getId = (item: QueueItem) => item.id;
+ * const getFile = (item: QueueItem) => item.file;
  * const urls = useObjectUrlMap(queue, getId, getFile);
  */
-
-"use client";
-
-import { useEffect, useRef, useState } from "react";
-
 export function useObjectUrlMap<T>(
-  items: T[],
+  items: readonly T[],
   getId: (item: T) => string,
   getFile: (item: T) => Blob,
 ): Record<string, string> {
@@ -33,30 +34,30 @@ export function useObjectUrlMap<T>(
   const urlsRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
-    const current = urlsRef.current;
+    const previousUrls = urlsRef.current;
     const activeIds = new Set(items.map(getId));
-    const next: Record<string, string> = {};
-    let changed = false;
+    const nextUrls: Record<string, string> = {};
+    let hasChanged = false;
 
     for (const item of items) {
       const id = getId(item);
-      const existing = current[id];
-      if (existing) {
-        next[id] = existing;
+      const existingUrl = previousUrls[id];
+      if (existingUrl) {
+        nextUrls[id] = existingUrl;
       } else {
-        next[id] = URL.createObjectURL(getFile(item));
-        changed = true;
+        nextUrls[id] = URL.createObjectURL(getFile(item));
+        hasChanged = true;
       }
     }
-    for (const [id, url] of Object.entries(current)) {
+    for (const [id, url] of Object.entries(previousUrls)) {
       if (!activeIds.has(id)) {
         URL.revokeObjectURL(url);
-        changed = true;
+        hasChanged = true;
       }
     }
 
-    urlsRef.current = next;
-    if (changed) setUrlMap(next);
+    urlsRef.current = nextUrls;
+    if (hasChanged) setUrlMap(nextUrls);
   }, [items, getId, getFile]);
 
   // Revoke everything on unmount. Clearing the ref lets a remount (Strict Mode
