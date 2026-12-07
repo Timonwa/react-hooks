@@ -1,5 +1,11 @@
 # @timonwa/react-hooks
 
+## 0.4.0
+
+### Minor Changes
+
+- [#8](https://github.com/Timonwa/react-hooks/pull/8) [`d871eb2`](https://github.com/Timonwa/react-hooks/commit/d871eb2f6c23d4e95d364ba2228039855268f8d6) Thanks [@Timonwa](https://github.com/Timonwa)! - Requires Node 24 or later; it was Node 20, which reached end of life in April 2026. Move a project still on Node 20 or 22 to Node 24 or later before you upgrade. Node 24 is supported until April 2028. The hooks themselves work as before.
+
 ## 0.3.0
 
 ### Minor Changes
