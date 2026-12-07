@@ -44,13 +44,14 @@ export type CursorListActions = CommonListActions & {
 export function useCursorListParams(config: UseCursorListParamsConfig = {}) {
   const defaults = resolveListParamConfig(config, DEFAULT_CURSOR_LIST_CONFIG);
   const filterKeys = config.filterKeys ?? [];
-  const { searchParamsString, isPending, update, commonActions } = useListUrl({
-    options: config,
-    defaults,
-    reservedKeys: CURSOR_LIST_RESERVED_KEYS,
-    filterKeys,
-    firstPage: FIRST_PAGE,
-  });
+  const { searchParamsString, isPending, update, commonActions, filterSettings } =
+    useListUrl({
+      options: config,
+      defaults,
+      reservedKeys: CURSOR_LIST_RESERVED_KEYS,
+      filterKeys,
+      firstPage: FIRST_PAGE,
+    });
 
   const filterKeysKey = filterKeys.join(",");
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key strings stand in for their objects.
@@ -102,5 +103,5 @@ export function useCursorListParams(config: UseCursorListParamsConfig = {}) {
     params.search !== "" ||
     Object.keys(params.filters).length > 0;
 
-  return { params, actions, queryString, isDirty, isPending };
+  return { params, actions, queryString, isDirty, isPending, filterSettings };
 }

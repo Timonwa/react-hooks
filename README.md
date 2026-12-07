@@ -58,8 +58,8 @@ The package has three entries, so a project that doesn't use Next.js never loads
 | Import from | What it has |
 | --- | --- |
 | `@timonwa/react-hooks` | Every hook except the Next.js ones. Nothing here assumes Next.js, a router, a CSS library or a state library. |
-| `@timonwa/react-hooks/next` | `useCursorListParams`, `usePagedListParams` and `usePanelParam`, for the Next.js App Router. |
-| `@timonwa/react-hooks/next/server` | The list-param parsers and query builders, for Server Components. |
+| `@timonwa/react-hooks/next` | The Next.js App Router hooks: list state and table controls in the URL, URL-driven panels, and the error-page helper. |
+| `@timonwa/react-hooks/next/server` | Plain functions for Server Components: the list-param parsers and query builders, and `searchParams` helpers. |
 
 Each entry ships ESM and CJS with type declarations.
 

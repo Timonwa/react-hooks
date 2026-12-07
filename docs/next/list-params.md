@@ -43,7 +43,12 @@ Shared config, on top of each hook's own:
 }
 ```
 
-Shared actions: `setLimit(limit)`, `setSort(sortBy, sortOrder)`, `setSearch(value)`, `submitSearch(value)`, `setFilter(key, value)`, `setFilters(values)`, `reset()`.
+Shared actions: `setLimit(limit)`, `setSort(sortBy, sortOrder)`, `setSearch(value)`, `submitSearch(value)`, `setFilter(key, value)`, `setFilters(values)`, `setFilterValues(key, values)`, `clearFilters()`, `reset()`.
+
+- **Multi-choice filters.** `setFilterValues("status", ["active", "paused"])` writes one param, `?status=active,paused` — the shape most list APIs accept as it is — deduplicated, and removed when the list is empty. Read the values back with `getFilterValues(params.filters, "status")`. Option values must not contain a comma (`FILTER_VALUE_SEPARATOR`).
+- **`clearFilters()`** clears the search and every filter in one history entry, keeping the sort and page size. `reset()` clears everything the list owns.
+
+For a table's search box, filter menus, chips, sortable headers and paging, build on either hook with [`useListControls`](list-controls.md).
 
 ## useCursorListParams
 
@@ -54,6 +59,7 @@ useCursorListParams(config?): {
   queryString: string;        // ready to send to the API
   isDirty: boolean;
   isPending: boolean;
+  filterSettings: ListFilterSettings; // how filter choices map to the URL, for useListControls
 }
 ```
 
@@ -88,6 +94,7 @@ usePagedListParams(config?: { ...shared; toQuery?: PagedListQueryMapper }): {
   queryString: string;       // page & limit by default, or whatever toQuery returns
   isDirty: boolean;
   isPending: boolean;
+  filterSettings: ListFilterSettings;
 }
 ```
 
@@ -123,9 +130,11 @@ parsePagedListParams(searchParams: SearchParamsInput, config?): Promise<PagedLis
 buildCursorListQueryString(params: CursorListParams): string
 buildPagedListQueryString(params: PagedListParams, toQuery?: PagedListQueryMapper): string
 getListPageRange(params: { page; limit; dir? }, result: { total; totalPages }): { page; from; to } | null
+getFilterValues(filters: Record<string, string>, key: string): string[]
+withSortableColumns<T extends { id: string }>(columns: readonly T[], sortFields: readonly string[]): (T & { sortable: boolean })[]
 ```
 
-`@timonwa/react-hooks/next/server` has no `"use client"` banner, so a Server Component can call these. `parseCursorListParams` and `parsePagedListParams` take a page's `searchParams` prop (awaited for you) and read it exactly as the matching hook does on the client — pass the same `filterKeys` and defaults on both sides. The `…SearchParams` variants take a `URLSearchParams` instead. `getListPageRange` gives the numbers for a "11–20 of 41" line in either model, and is also exported from `/next` for client components.
+`@timonwa/react-hooks/next/server` has no `"use client"` banner, so a Server Component can call these. `parseCursorListParams` and `parsePagedListParams` take a page's `searchParams` prop (awaited for you) and read it exactly as the matching hook does on the client — pass the same `filterKeys` and defaults on both sides. The `…SearchParams` variants take a `URLSearchParams` instead. `getListPageRange` gives the numbers for a "11–20 of 41" line in either model. `withSortableColumns` marks the columns whose `id` is one of the sort fields the API accepts, so a header never offers a sort the API would refuse. These last three are also exported from `/next` for client components. For reading other params from `searchParams`, see [search params](search-params.md).
 
 ```tsx
 // app/events/page.tsx

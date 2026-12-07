@@ -4,6 +4,8 @@
  * no "use client" — so Server Components and client hooks run the same code.
  */
 
+import { getFirstSearchParam, type SearchParamsRecord } from "./search-params.js";
+
 export type ListSortOrder = "asc" | "desc";
 
 /**
@@ -11,6 +13,13 @@ export type ListSortOrder = "asc" | "desc";
  * rather than being written to it — `?status=all` would read as filtered.
  */
 export const NO_FILTER_VALUE = "all";
+
+/**
+ * Joins the values of a multi-choice filter in one URL param
+ * (`?status=active,paused`), the shape most list APIs accept as-is.
+ * Option values must not contain it.
+ */
+export const FILTER_VALUE_SEPARATOR = ",";
 
 export type ListParamConfig = {
   defaultLimit?: number;
@@ -29,9 +38,7 @@ export type ListParamConfig = {
 export type ResolvedListParamConfig = Required<Omit<ListParamConfig, "filterKeys">>;
 
 /** A Server Component page's `searchParams` prop (a promise in Next 15+). */
-export type SearchParamsInput =
-  | Record<string, string | string[] | undefined>
-  | Promise<Record<string, string | string[] | undefined>>;
+export type SearchParamsInput = SearchParamsRecord | Promise<SearchParamsRecord>;
 
 export function resolveListParamConfig(
   config: ListParamConfig,
@@ -80,7 +87,7 @@ export async function toUrlSearchParams(
   const resolved = await input;
   const searchParams = new URLSearchParams();
   for (const [key, raw] of Object.entries(resolved)) {
-    const value = Array.isArray(raw) ? raw[0] : raw;
+    const value = getFirstSearchParam(raw);
     if (value !== undefined) searchParams.set(key, value);
   }
   return searchParams;
@@ -114,4 +121,37 @@ export function getListPageRange(
   const page = params.dir === "last" ? lastPage : Math.min(params.page, lastPage);
   const from = (page - 1) * params.limit + 1;
   return { page, from, to: Math.min(page * params.limit, result.total) };
+}
+
+/**
+ * The values chosen in a multi-choice filter, read from parsed list params.
+ * Empty when the filter isn't set, which means "all".
+ * @example getFilterValues({ status: "active,paused" }, "status") // ["active", "paused"]
+ */
+export function getFilterValues(
+  filters: Readonly<Record<string, string>>,
+  key: string,
+): string[] {
+  const raw = filters[key];
+  if (!raw) return [];
+  return raw
+    .split(FILTER_VALUE_SEPARATOR)
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Marks the columns a list can be sorted by, from the sort fields its API
+ * accepts — so a column header never offers a sort the API would refuse.
+ * Structural on purpose: any column type with an `id` works.
+ * @example withSortableColumns([{ id: "name" }, { id: "notes" }], ["name"]) // [{ id: "name", sortable: true }, { id: "notes", sortable: false }]
+ */
+export function withSortableColumns<T extends { id: string }>(
+  columns: readonly T[],
+  sortFields: readonly string[],
+): (T & { sortable: boolean })[] {
+  return columns.map((column) => ({
+    ...column,
+    sortable: sortFields.includes(column.id),
+  }));
 }

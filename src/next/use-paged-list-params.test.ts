@@ -109,4 +109,38 @@ describe("usePagedListParams", () => {
     expect(nav.router.push).not.toHaveBeenCalled();
     expect(lastHref("replace")).toBe("/users?page=2");
   });
+
+  it("writes a multi-choice filter as one comma-separated param, deduplicated", () => {
+    nav.state.query = "page=3";
+    const { result } = renderHook(() => usePagedListParams({ filterKeys: ["status"] }));
+    act(() =>
+      result.current.actions.setFilterValues("status", ["active", "paused", "active"]),
+    );
+    expect(lastHref("push")).toBe("/users?status=active%2Cpaused");
+  });
+
+  it("removes a multi-choice filter when no values are left", () => {
+    nav.state.query = "status=active";
+    const { result } = renderHook(() => usePagedListParams({ filterKeys: ["status"] }));
+    act(() => result.current.actions.setFilterValues("status", []));
+    expect(lastHref("push")).toBe("/users");
+  });
+
+  it("clears search and filters in one step, keeping the sort and others' params", () => {
+    nav.state.query = "search=ada&role=admin&sortBy=name&sortOrder=asc&page=4&edit=usr_1";
+    const { result } = renderHook(() => usePagedListParams({ filterKeys: ["role"] }));
+    act(() => result.current.actions.clearFilters());
+    expect(nav.router.push).toHaveBeenCalledTimes(1);
+    expect(lastHref("push")).toBe("/users?sortBy=name&sortOrder=asc&edit=usr_1");
+  });
+
+  it("reports how filters map to the URL, for controls built on top", () => {
+    const { result } = renderHook(() =>
+      usePagedListParams({ filterKeys: ["view"], filterDefaults: { view: "grid" } }),
+    );
+    expect(result.current.filterSettings).toEqual({
+      noFilterValue: "all",
+      filterDefaults: { view: "grid" },
+    });
+  });
 });

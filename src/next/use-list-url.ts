@@ -17,6 +17,7 @@ import {
   useTransition,
 } from "react";
 import {
+  FILTER_VALUE_SEPARATOR,
   type ListSortOrder,
   NO_FILTER_VALUE,
   type ResolvedListParamConfig,
@@ -48,8 +49,18 @@ export type CommonListActions = {
   setFilter(key: string, value: string): void;
   /** Several filters as one change (a date range's two ends), so Back undoes them together. */
   setFilters(values: Readonly<Record<string, string>>): void;
+  /** A multi-choice filter's values (`?status=active,paused`); an empty list means "all". */
+  setFilterValues(key: string, values: readonly string[]): void;
+  /** Clears the search and every filter in one step, keeping the sort and page size. */
+  clearFilters(): void;
   /** Clears what this list owns; other params in the URL stay. */
   reset(): void;
+};
+
+/** How the list maps filter choices to the URL, for controls built on top of it. */
+export type ListFilterSettings = {
+  noFilterValue: string;
+  filterDefaults: Readonly<Record<string, string>>;
 };
 
 type Updates = Record<string, string | number>;
@@ -158,6 +169,18 @@ export function useListUrl({
           ),
           ...firstPage,
         }),
+      // Deduplicated, so a double click can't write `active,active`.
+      setFilterValues: (key, values) =>
+        update({
+          [key]: [...new Set(values.filter(Boolean))].join(FILTER_VALUE_SEPARATOR),
+          ...firstPage,
+        }),
+      clearFilters: () =>
+        update({
+          search: "",
+          ...Object.fromEntries(filterKeys.map((key) => [key, ""])),
+          ...firstPage,
+        }),
       // A drawer's or tab's param isn't a filter; dropping it would close that panel.
       reset: () => {
         const next = new URLSearchParams(searchParamsString);
@@ -177,5 +200,11 @@ export function useListUrl({
     reservedKeys,
   ]);
 
-  return { searchParamsString, isPending, update, commonActions };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filterDefaultsKey stands in for filterDefaults.
+  const filterSettings: ListFilterSettings = useMemo(
+    () => ({ noFilterValue, filterDefaults: filterDefaults ?? {} }),
+    [noFilterValue, filterDefaultsKey],
+  );
+
+  return { searchParamsString, isPending, update, commonActions, filterSettings };
 }

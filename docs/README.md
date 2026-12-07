@@ -86,8 +86,8 @@ These hooks use `next/navigation`, so they need the App Router and Next.js 15.1 
 Import them from their own entries:
 
 ```ts
-import { useCursorListParams, usePagedListParams, usePanelParam } from "@timonwa/react-hooks/next";
-import { parseCursorListParams, parsePagedListParams } from "@timonwa/react-hooks/next/server";
+import { useCursorListParams, useListControls, usePagedListParams, usePanelParam } from "@timonwa/react-hooks/next";
+import { getFirstSearchParam, parseCursorListParams, parsePagedListParams } from "@timonwa/react-hooks/next/server";
 ```
 
 The hooks and server helpers:
@@ -96,5 +96,8 @@ The hooks and server helpers:
 | --- | --- |
 | [`useCursorListParams`](next/list-params.md#usecursorlistparams) | List state in the URL for backends that page by cursor (Firestore) |
 | [`usePagedListParams`](next/list-params.md#usepagedlistparams) | List state in the URL for backends that page by number or offset |
+| [`useListControls`](next/list-controls.md) | A table's search box, filters, filter chips, sorting, paging and empty states, from one list state |
 | [`usePanelParam`](next/use-panel-param.md) | A drawer or dialog whose open state is a search param |
-| [Server helpers](next/list-params.md#server-helpers) | The same parsers for Server Components, plus the API query builders and page range |
+| [`getErrorBoundaryDetail`](next/error-boundary-detail.md) | What an error page shows: the message in development, a reference code in production |
+| [`getFirstSearchParam` / `formatSearchParamsQuery`](next/search-params.md) | Read one value from a page's `searchParams`, or turn them back into a query string for a redirect |
+| [Server helpers](next/list-params.md#server-helpers) | The list parsers for Server Components, the API query builders, the page range and sortable columns |
