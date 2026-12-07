@@ -1,6 +1,6 @@
 {
   "name": "@timonwa/react-hooks",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Typed React hooks I reuse across projects — theme, media queries, stored state, in-view and scroll-spy, overlays, polling, countdowns, object URLs — plus Next.js App Router hooks for cursor or page-numbered URL list state and panels under /next.",
   "keywords": [
     "react",
