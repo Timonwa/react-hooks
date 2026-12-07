@@ -20,10 +20,10 @@ pnpm verify   # typecheck, lint, test, build, publint, attw — the same gate CI
 
 ## Adding a hook
 
-- **One file per hook**, kebab-cased after it, inside the group folder it belongs to (`theming/`, `overlays/`, `timing/`, `viewport/`, `forms/`, `files/`, `browser/`, `next/`) — `src/timing/use-debounced-value.ts` — with its test file beside it (`use-debounced-value.test.ts`). Start the file with a `"use client"` directive and a JSDoc block; the JSDoc is what editors show, so keep it agreeing with the README.
+- **One file per hook**, kebab-cased after it, inside the group folder it belongs to (`theming/`, `overlays/`, `timing/`, `viewport/`, `forms/`, `files/`, `browser/`, `next/`) — `src/timing/use-debounced-value.ts` — with its test file beside it (`use-debounced-value.test.ts`). Start the file with a `"use client"` directive and a JSDoc block; the JSDoc is what editors show, so keep it agreeing with the hook's page in `docs/`.
 - **SSR-safe.** Guard every browser API for being absent so a server render degrades (deterministic snapshot) instead of throwing.
 - **Export it explicitly** from its group's `index.ts` barrel, one line per file, alphabetical — `src/index.ts` only re-exports the folder barrels.
-- **Document it in `README.md` in the same change** — the README is the only documentation. Add the hook to its group's at-a-glance table and give it a section (signature, options with defaults, example), alphabetical within the group.
+- **Document it in the same change.** Give it a page at `docs/<group>/<hook-file-name>.md` — `docs/timing/use-debounced-value.md` — with the signature, options and their defaults, behaviour, accessibility notes and an example, opening with `[← All hooks](../README.md)`. Then add a row to its group's table in `docs/README.md`, alphabetical within the group, linking to that page. `docs/README.md` is the index and the pages hold the detail; the main `README.md` only links to `docs/`. The pages ship in the npm package, so keep their links relative.
 - **Tests go through the root barrel** (`import { … } from "../index.js"`; for `next/`, its own `./index.js` or `./server.js`, with `next/navigation` mocked) and cover the edges, not the happy path alone — the unmount, the disabled state, the absent browser API. Fakes shared across groups live in `src/_test-helpers.tsx`, which no barrel exports.
 
 ## Submitting a change

@@ -15,3 +15,5 @@ Existing hooks, reviewed for accessibility and current practice:
 - `ThemeProvider` sets `color-scheme` on `<html>`, follows changes from other tabs, memoises its context value, and accepts a CSP `nonce` (as does `ThemeScript`).
 - `useMediaQuery` reads `false` instead of throwing where `matchMedia` is missing.
 - `useScrollIntoView` restores the element's own `scroll-margin` after scrolling.
+
+Each hook now has its own page under `docs/`, indexed by `docs/README.md`, and the pages ship in the package so editors and coding agents can read them from `node_modules`.
