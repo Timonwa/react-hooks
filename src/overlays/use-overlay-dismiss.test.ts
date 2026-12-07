@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useOverlayDismiss } from "../index.js";
 
@@ -19,6 +19,7 @@ describe("useOverlayDismiss", () => {
     opener.focus();
   });
   afterEach(() => {
+    cleanup();
     opener.remove();
     panel.remove();
     document.body.style.overflow = "";
@@ -168,5 +169,30 @@ describe("useOverlayDismiss", () => {
     act(() => void key({ key: "Escape" }));
     expect(secondHandler).toHaveBeenCalledTimes(1);
     expect(firstHandler).not.toHaveBeenCalled();
+  });
+
+  it("traps Tab only in the topmost of two stacked dialogs", () => {
+    const innerPanel = document.createElement("div");
+    const innerButton = document.createElement("button");
+    innerPanel.append(innerButton);
+    document.body.append(innerPanel);
+    renderHook(() => {
+      useOverlayDismiss({
+        open: true,
+        onDismiss: () => {},
+        panelRef: { current: panel },
+      });
+      useOverlayDismiss({
+        open: true,
+        onDismiss: () => {},
+        panelRef: { current: innerPanel },
+      });
+    });
+    expect(document.activeElement).toBe(innerButton);
+
+    act(() => key({ key: "Tab" }));
+    // The outer dialog's trap would have pulled focus back into its own panel.
+    expect(innerPanel.contains(document.activeElement)).toBe(true);
+    innerPanel.remove();
   });
 });

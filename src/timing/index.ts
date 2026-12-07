@@ -1,2 +1,3 @@
 export { useCountdown } from "./use-countdown.js";
 export { useDebouncedValue } from "./use-debounced-value.js";
+export { usePollWhileVisible } from "./use-poll-while-visible.js";

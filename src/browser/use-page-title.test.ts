@@ -33,4 +33,13 @@ describe("usePageTitle", () => {
     act(() => result.current.setTitle("Albums"));
     expect(result.current.title).toBe("Albums");
   });
+
+  it("keeps the same context value across provider re-renders", () => {
+    const { result, rerender } = renderHook(() => usePageTitle(), {
+      wrapper: PageTitleProvider,
+    });
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
+  });
 });

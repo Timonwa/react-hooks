@@ -61,4 +61,17 @@ describe("useCountdown", () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("goes by the clock, not by how many timers fired", () => {
+    const { result } = renderHook(() => useCountdown(60));
+    act(() => result.current.start());
+    // A background tab whose timers were held back: 45s pass, no tick runs.
+    vi.setSystemTime(Date.now() + 45_000);
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(result.current.remaining).toBe(15);
+  });
 });

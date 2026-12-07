@@ -71,4 +71,26 @@ describe("useVisibilityChange", () => {
     act(() => void flip());
     expect(onVisible).toHaveBeenCalledTimes(1);
   });
+
+  it("calls the latest callback without re-adding the listener", () => {
+    const vis = stubVisibility("visible");
+    const add = vi.spyOn(document, "addEventListener");
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender, unmount } = renderHook(
+      ({ onHidden }) => useVisibilityChange({ onHidden }),
+      { initialProps: { onHidden: first } },
+    );
+    rerender({ onHidden: second });
+    expect(add.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(
+      1,
+    );
+
+    vis.set("hidden");
+    act(() => void flip());
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    unmount();
+    add.mockRestore();
+  });
 });

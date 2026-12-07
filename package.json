@@ -1,14 +1,16 @@
 {
   "name": "@timonwa/react-hooks",
   "version": "0.1.2",
-  "description": "Typed React hooks for the DOM problems every app hits — theme, media queries, countdowns, object URLs, click-outside, visibility, page titles. Client-side by design, no framework assumptions.",
+  "description": "Typed React hooks I reuse across projects — theme, media queries, stored state, in-view and scroll-spy, overlays, polling, countdowns, object URLs — plus Next.js App Router hooks for cursor or page-numbered URL list state and panels under /next.",
   "keywords": [
     "react",
     "hooks",
     "theme",
     "dark-mode",
     "media-query",
-    "typescript"
+    "typescript",
+    "nextjs",
+    "search-params"
   ],
   "license": "MIT",
   "author": "Timonwa Akintokun",
@@ -29,6 +31,26 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./next": {
+      "import": {
+        "types": "./dist/next.d.mts",
+        "default": "./dist/next.mjs"
+      },
+      "require": {
+        "types": "./dist/next.d.cts",
+        "default": "./dist/next.cjs"
+      }
+    },
+    "./next/server": {
+      "import": {
+        "types": "./dist/next-server.d.mts",
+        "default": "./dist/next-server.mjs"
+      },
+      "require": {
+        "types": "./dist/next-server.d.cts",
+        "default": "./dist/next-server.cjs"
+      }
     }
   },
   "publishConfig": {
@@ -36,7 +58,8 @@
     "provenance": true
   },
   "files": [
-    "dist"
+    "dist",
+    "docs"
   ],
   "sideEffects": false,
   "engines": {
@@ -61,7 +84,13 @@
     "@timonwa/app-utilities": "^0.4.0"
   },
   "peerDependencies": {
+    "next": ">=15.1.0",
     "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
@@ -73,13 +102,14 @@
     "husky": "^9.1.7",
     "jsdom": "^28.0.0",
     "lint-staged": "^17.3.0",
+    "next": "^16.5.0",
     "publint": "^0.3.23",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "tsdown": "^0.22.14",
     "typescript": "^5.9.3",
     "unrun": "^0.3.1",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
   "lint-staged": {
     "*.{ts,tsx,json,md}": "biome check --write --no-errors-on-unmatched"

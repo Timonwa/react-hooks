@@ -10,6 +10,11 @@
  * argument forwards `useScrollIntoView` options (`offset`, `block`, `behavior`)
  * for when the top of the form isn't the right landing position.
  *
+ * Scrolling alone tells keyboard and screen-reader users nothing, so focus
+ * then moves to the form's error summary (`[data-error-summary]`) if it has
+ * one, else to the first `[aria-invalid="true"]` field (WCAG 3.3.1, 2.4.3).
+ * Pass `focus: false` where the form library already focuses the field.
+ *
  * @example
  * // form with top apiError Alert
  * const { ref, onInvalid } = useFormErrorScroll<HTMLFormElement>(
@@ -27,15 +32,36 @@
 
 import { findFirstErrorMessage } from "@timonwa/app-utilities";
 import { useCallback } from "react";
-import { type UseScrollIntoViewOptions, useScrollIntoView } from "./use-scroll-into-view";
+import {
+  type UseScrollIntoViewOptions,
+  useScrollIntoView,
+} from "./use-scroll-into-view.js";
 
 // Minimal ambient declaration — the package targets the DOM and doesn't pull in
 // @types/node; bundlers still statically replace `process.env.NODE_ENV`.
 declare const process: { env: { NODE_ENV?: string } } | undefined;
 
+export type UseFormErrorScrollOptions = UseScrollIntoViewOptions & {
+  /** Move focus to the error summary or first invalid field (default: true). */
+  focus?: boolean;
+};
+
+function focusFirstError(container: HTMLElement) {
+  const summary = container.querySelector<HTMLElement>("[data-error-summary]");
+  if (summary) {
+    // A summary is usually a plain div; -1 makes it focusable without adding a tab stop.
+    if (!summary.hasAttribute("tabindex")) summary.setAttribute("tabindex", "-1");
+    summary.focus({ preventScroll: true });
+    return;
+  }
+  container
+    .querySelector<HTMLElement>('[aria-invalid="true"]')
+    ?.focus({ preventScroll: true });
+}
+
 export function useFormErrorScroll<T extends HTMLElement = HTMLElement>(
   onError?: (firstMessage: string | undefined) => void,
-  scrollOptions?: UseScrollIntoViewOptions,
+  { focus = true, ...scrollOptions }: UseFormErrorScrollOptions = {},
 ) {
   const { ref, scrollIntoView } = useScrollIntoView<T>(scrollOptions);
 
@@ -49,8 +75,14 @@ export function useFormErrorScroll<T extends HTMLElement = HTMLElement>(
       }
       onError?.(findFirstErrorMessage(errors));
       scrollIntoView();
+      if (!focus) return;
+      // Queued after the scroll's own frame, by which time the error alert and
+      // the fields' aria-invalid have rendered; preventScroll keeps the scroll.
+      requestAnimationFrame(() => {
+        if (ref.current) focusFirstError(ref.current);
+      });
     },
-    [scrollIntoView, onError],
+    [scrollIntoView, onError, focus, ref],
   );
 
   return { ref, scrollIntoView, onInvalid };

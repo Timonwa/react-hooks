@@ -43,10 +43,16 @@ export function useScrollIntoView<T extends HTMLElement = HTMLElement>({
 
       // JS-driven smooth scrolling bypasses CSS reduced-motion rules, so gate
       // it here (WCAG 2.3.3).
-      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+      // Applied only for this call, then put back: the browser reads it when the
+      // scroll starts, and leaving it would override the element's own styles.
+      const previousMargin = el.style.scrollMargin;
       el.style.scrollMargin = `${offset}px`;
       el.scrollIntoView({ behavior: reduceMotion ? "auto" : behavior, block });
+      el.style.scrollMargin = previousMargin;
     });
   }, [offset, block, behavior]);
 

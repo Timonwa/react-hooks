@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { mockObjectUrls } from "../_test-helpers.js";
 import { useObjectUrlMap } from "../index.js";
@@ -76,5 +77,16 @@ describe("useObjectUrlMap", () => {
     rerender({ items: [b] });
     expect(result.current).toEqual({ b: "blob:1" });
     expect(revoked).toEqual(["blob:0"]);
+  });
+
+  it("never hands out a revoked URL under Strict Mode's remount", () => {
+    const revoked = mockObjectUrls();
+    const items = [makeItem("a"), makeItem("b")];
+    const { result } = renderHook(() => useObjectUrlMap(items, getId, getFile), {
+      wrapper: StrictMode,
+    });
+    const live = Object.values(result.current);
+    expect(live).toHaveLength(2);
+    for (const url of live) expect(revoked).not.toContain(url);
   });
 });

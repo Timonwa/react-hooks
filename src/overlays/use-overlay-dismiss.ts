@@ -7,6 +7,11 @@
 "use client";
 
 import { type RefObject, useEffect, useRef } from "react";
+import { pushEscapeLayer } from "./escape-stack.js";
+
+// Open modals, oldest first. Only the top one traps Tab — a dialog opened over
+// another would otherwise have the outer trap pull focus back out of it.
+const openModals: object[] = [];
 
 // What the trap and the initial focus consider focusable. Deliberately the
 // practical subset — not a full tabbability engine.
@@ -53,13 +58,14 @@ export function useOverlayDismiss({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onDismissRef.current();
-        return;
-      }
+    const modal = {};
+    openModals.push(modal);
+    // Escape goes through the shared layer stack, so it closes only the topmost
+    // layer — a popover inside this dialog first, then the dialog.
+    const popEscapeLayer = pushEscapeLayer({ current: () => onDismissRef.current() });
 
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (openModals.at(-1) !== modal) return;
       // Trap Tab inside the panel: cycle from the last focusable back to the
       // first (and the reverse for Shift+Tab), and pull focus back in when it
       // has escaped to the page behind.
@@ -103,6 +109,8 @@ export function useOverlayDismiss({
 
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      popEscapeLayer();
+      openModals.splice(openModals.lastIndexOf(modal), 1);
       document.body.style.overflow = prevOverflow;
       previouslyFocused?.focus?.();
     };

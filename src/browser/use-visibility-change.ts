@@ -14,7 +14,7 @@
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 interface UseVisibilityChangeOptionsProps {
   enabled?: boolean;
@@ -27,19 +27,25 @@ export function useVisibilityChange({
   onVisible,
   onHidden,
 }: UseVisibilityChangeOptionsProps): void {
+  // Latest callbacks behind a ref, so inline closures don't re-add the listener.
+  const callbacksRef = useRef({ onVisible, onHidden });
+  useEffect(() => {
+    callbacksRef.current = { onVisible, onHidden };
+  });
+
   useEffect(() => {
     if (!enabled) return;
     if (typeof document === "undefined") return;
 
     const handleChange = () => {
       if (document.visibilityState === "visible") {
-        onVisible?.();
+        callbacksRef.current.onVisible?.();
       } else {
-        onHidden?.();
+        callbacksRef.current.onHidden?.();
       }
     };
 
     document.addEventListener("visibilitychange", handleChange);
     return () => document.removeEventListener("visibilitychange", handleChange);
-  }, [enabled, onVisible, onHidden]);
+  }, [enabled]);
 }

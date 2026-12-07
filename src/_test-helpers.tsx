@@ -10,8 +10,10 @@ export function mockMatchMedia(initialMatches: boolean) {
       return matches;
     },
     media: query,
-    addEventListener: (_: string, cb: (e: { matches: boolean }) => void) => listeners.add(cb),
-    removeEventListener: (_: string, cb: (e: { matches: boolean }) => void) => listeners.delete(cb),
+    addEventListener: (_: string, cb: (e: { matches: boolean }) => void) =>
+      listeners.add(cb),
+    removeEventListener: (_: string, cb: (e: { matches: boolean }) => void) =>
+      listeners.delete(cb),
   }));
   return {
     listeners,
@@ -43,4 +45,18 @@ export function stubImmediateRaf() {
     return 0;
   };
   window.cancelAnimationFrame = () => {};
+}
+
+// Node's experimental localStorage global shadows jsdom's — stub a real one so
+// the hooks exercise deterministic storage. Returns the stub for StorageEvents.
+export function stubStorage(name: "localStorage" | "sessionStorage" = "localStorage") {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, String(v)),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+  } as Storage;
+  Object.defineProperty(window, name, { configurable: true, value: storage });
+  return storage;
 }

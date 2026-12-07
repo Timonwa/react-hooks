@@ -23,7 +23,14 @@
 
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 interface PageTitleContextValueProps {
   title: string | null;
@@ -34,9 +41,9 @@ const PageTitleContext = createContext<PageTitleContextValueProps | null>(null);
 
 export function PageTitleProvider({ children }: { children: ReactNode }) {
   const [title, setTitle] = useState<string | null>(null);
-  return (
-    <PageTitleContext.Provider value={{ title, setTitle }}>{children}</PageTitleContext.Provider>
-  );
+  // Memoised, so consumers re-render when the title changes, not on every provider render.
+  const value = useMemo(() => ({ title, setTitle }), [title]);
+  return <PageTitleContext.Provider value={value}>{children}</PageTitleContext.Provider>;
 }
 
 export function usePageTitle(title?: string) {
