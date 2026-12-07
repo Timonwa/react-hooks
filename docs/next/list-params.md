@@ -2,151 +2,375 @@
 
 [← All hooks](../README.md)
 
-These hooks use `next/navigation`, so they need the App Router and Next.js 15.1 or later. Keeping state in the URL means refresh, Back, and open-in-new-tab all land on the same view, and a Server Component can read the same state from its `searchParams` prop.
+Keep a list's page, page size, sort, search and filters in the URL, read the same way on the server and in the browser.
 
-## Which one to use
+Refresh, Back and a shared link all show the same view. A Server Component reads the same state from its `searchParams` prop with the matching [server parser](#server-helpers). Import the hooks from `@timonwa/react-hooks/next`; they need Next.js 15.1 or later with the App Router.
 
-Pick by how the API pages. **`useCursorListParams`** is for a backend that pages by cursor, as Firestore does — "next" and "previous" carry a cursor token from the last response, and the page number is display-only. **`usePagedListParams`** is for a backend that pages by number or offset, typically one another team builds — any page can be jumped to, and `toQuery` maps the state onto the API's own param names.
+The examples import from `@/lib/…` modules, which stand for your app's own data code.
 
-Both behave the same way everywhere else:
+## Choose a model
 
-- **Filters are an allowlist.** Only params named in `filterKeys` are read as filters. A param that a drawer, a tab, or an OAuth callback put in the URL is never mistaken for one, never makes the list look filtered, and survives `reset()`.
-- **Defaults stay out of the URL.** The default limit and sort, page 1, and the "no filter" value (`"all"`, or a filter's entry in `filterDefaults`) are removed rather than written, so the URL only shows what's changed.
-- **Any change that means a different list returns to page 1.**
-- **History:** changes push an entry by default, so Back undoes a filter, sort, or page. `setSearch` (live, as the user types) always replaces; `submitSearch` pushes once. Two actions in the same tick both apply.
-- **Navigation runs in a transition** with `scroll: false`, so the route's Server Components refetch and `isPending` can drive a loading state. Pass `transition` to share one `useTransition` with the rest of the page.
-- **`isDirty`** is true when the limit, sort, search, or filters differ from the defaults — the cue for a Clear button. Being on a later page doesn't count.
+Pick the hook that matches how your API pages:
 
-**Wrap the list in `<Suspense>`.** Both hooks read `useSearchParams()`, and Next.js requires a Suspense boundary above any client component that does, or a statically rendered page fails to build. Put the boundary around the toolbar and table, not the whole page.
+| Hook                  | For an API that                    | Moves between pages with                                                                                         |
+| --------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `useCursorListParams` | Pages by cursor, as Firestore does | `goToNext` and `goToPrevious`, passing the cursor from the latest response. The page number is for display only. |
+| `usePagedListParams`  | Pages by number or offset          | `setPage(page)`, to any page. `toQuery` maps the state onto the API's own param names.                           |
 
-**Accessibility.** The hooks change the URL; the page around them still has to tell people what happened:
+For a table's search box, filter menus, filter chips, sortable headers and paging, pass either hook's result to [`useListControls`](list-controls.md).
 
-- Set `aria-busy={isPending}` on the list region while it reloads, rather than only dimming it.
-- Announce the outcome in a polite live region that stays mounted — "Showing 11–20 of 41 events", or "No events match these filters" — using [`getListPageRange`](#server-helpers) for the numbers.
-- Navigation uses `scroll: false`, so after a page change move focus to the list's heading or the table (with `tabIndex={-1}`), or keyboard users stay on the pager with no sign the rows changed.
-- Debounce live search before calling `setSearch` — every call is a navigation — with [`useDebouncedValue`](../timing/use-debounced-value.md), and give the search input a label.
-- Mark the current page in a pager with `aria-current="page"`, and the active sort column header with `aria-sort`.
+## Wrap the list in Suspense
 
-Shared config, on top of each hook's own:
+Render the component that calls either hook inside `<Suspense>`. Both hooks read `useSearchParams()`, and on a prerendered route Next.js renders everything up to the nearest Suspense boundary in the browser. A production build fails when there's no boundary. Put it around the toolbar and table, not the whole page.
 
-```ts
-{
-  defaultLimit?: number;                   // default: 10
-  maxLimit?: number;                       // default: 50 (cursor), 100 (paged) — a hand-edited ?limit= is capped
-  defaultSortBy?: string;                  // default: "createdAt" (cursor), "" — no sort sent (paged)
-  defaultSortOrder?: "asc" | "desc";       // default: "desc"
-  filterKeys?: readonly string[];          // the filter params this list owns
-  filterDefaults?: Record<string, string>; // a filter's own default, where it isn't "all"
-  noFilterValue?: string;                  // default: "all"
-  historyMode?: "push" | "replace";        // default: "push"
-  transition?: [boolean, TransitionStartFunction];
-}
-```
+## Options
 
-Shared actions: `setLimit(limit)`, `setSort(sortBy, sortOrder)`, `setSearch(value)`, `submitSearch(value)`, `setFilter(key, value)`, `setFilters(values)`, `setFilterValues(key, values)`, `clearFilters()`, `reset()`.
+Both hooks take one options object, typed `UseCursorListParamsOptions` or `UsePagedListParamsOptions`. The server parsers take the first seven options, typed `ListParamOptions`:
 
-- **Multi-choice filters.** `setFilterValues("status", ["active", "paused"])` writes one param, `?status=active,paused` — the shape most list APIs accept as it is — deduplicated, and removed when the list is empty. Read the values back with `getFilterValues(params.filters, "status")`. Option values must not contain a comma (`FILTER_VALUE_SEPARATOR`).
-- **`clearFilters()`** clears the search and every filter in one history entry, keeping the sort and page size. `reset()` clears everything the list owns.
+| Option             | Type                                          | Default                              | What it does                                                                                               |
+| ------------------ | --------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `defaultLimit`     | `number`                                      | `10`                                 | The page size while the URL has no `limit`. A `limit` that isn't a positive whole number falls back to it. |
+| `maxLimit`         | `number`                                      | `50` (cursor), `100` (paged)         | The largest `limit` the URL can ask for. A bigger one is capped to it.                                     |
+| `defaultSortBy`    | `string`                                      | `"createdAt"` (cursor), `""` (paged) | The sort field while the URL has none. `""` sends no sort.                                                 |
+| `defaultSortOrder` | `"asc" \| "desc"`                             | `"desc"`                             | The sort order while the URL has none.                                                                     |
+| `filterKeys`       | `readonly TFilterKey[]`                       | `[]`                                 | The params this list reads as filters.                                                                     |
+| `filterDefaults`   | `Partial<Record<TFilterKey, string>>`         | `{}`                                 | A filter's value while the URL has none, such as a list that opens on `live`.                              |
+| `noFilterValue`    | `string`                                      | `"all"`                              | The value that means "no filter". Change it only when a real filter value is the word `all`.               |
+| `historyMode`      | `"push" \| "replace"`                         | `"push"`                             | Whether a change adds a history entry or replaces the current one.                                         |
+| `transition`       | `readonly [boolean, TransitionStartFunction]` | The hook's own `useTransition()`     | A transition shared with the rest of the page, so every part shows the same wait.                          |
+| `toQuery`          | `PagedListQueryMapper`                        | Sends `page` and `limit`             | `usePagedListParams` only. Maps the state onto your API's param names.                                     |
 
-For a table's search box, filter menus, chips, sortable headers and paging, build on either hook with [`useListControls`](list-controls.md).
+Pass `filterKeys` as an inline array and the hook infers its keys as the union `TFilterKey`. A typo such as `setFilter("stauts", "live")` then fails to compile, and `params.filters.status` is typed.
+
+## Filters
+
+- Only params named in `filterKeys` are read as filters. A param from a drawer, a tab or an OAuth callback never makes the list look filtered, and `reset()` leaves it in the URL.
+- A filter can't use a key the list reserves for itself; the list ignores one in `filterKeys`. The cursor model reserves `limit`, `sortBy`, `sortOrder`, `search`, `cursor`, `dir`, `page` and `total`. The paged model reserves `limit`, `sortBy`, `sortOrder`, `search` and `page`.
+- A filter in `filterDefaults` takes its default while the URL has no value for it. `params.filters` and `queryString` both carry the default, so the API gets the filter the page shows.
+- Choosing a filter's default removes its param from the URL.
+- Choosing "no filter" on a filter that has a default writes `?status=all`. Parsing drops `all`, so the API gets no `status` param.
+- A multi-choice filter is one param with its values joined by a comma: `?status=active,paused`. Write it with `setFilterValues`, which drops duplicates and blank values, and read it with `getFilterValues`. Option values must not contain a comma, the `FILTER_VALUE_SEPARATOR`.
+
+## History and the URL
+
+- Each change pushes a history entry by default, so Back undoes a filter, sort or page. With `historyMode: "replace"`, changes replace the current entry instead.
+- `setSearch` always replaces the entry, so a live search doesn't add one per keystroke. `submitSearch` follows `historyMode`, so it adds one entry in the default mode.
+- Two actions in the same tick both apply. A handler that sets the page size and then a filter loses neither.
+- Any change that means a different list returns to page 1: the page size, the sort, the search or a filter.
+- Defaults stay out of the URL: page 1, the default page size and sort, and a filter's default. The URL shows only what's changed.
+- Navigation runs in a transition with `scroll: false`. The route's Server Components fetch again, and `isPending` stays true until the new list renders.
+- `isDirty` is true when the page size, sort, search or a filter differs from the list's defaults. A filter on its default doesn't count, and neither does the page. Use it to show a Clear button.
+
+## Actions
+
+Both hooks return these in `actions`:
+
+| Action                         | What it does                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `setLimit(limit)`              | Sets the page size.                                                                                           |
+| `setSort(sortBy, sortOrder)`   | Sets the sort field and order.                                                                                |
+| `setSearch(value)`             | Sets the search and replaces the history entry, for searching as the user types.                              |
+| `submitSearch(value)`          | Sets the search and follows `historyMode`, for a search the user submits.                                     |
+| `setFilter(key, value)`        | Sets one filter. Pass its default or `"all"` to take it off.                                                  |
+| `setFilters(values)`           | Sets several filters as one change, such as a date range's two ends, so Back undoes them together.            |
+| `setFilterValues(key, values)` | Sets a multi-choice filter's values. An empty list means "all".                                               |
+| `clearFilters()`               | Clears the search and returns every filter to its default, in one history entry. The sort and page size stay. |
+| `reset()`                      | Removes every param the list owns. Other params in the URL stay.                                              |
 
 ## useCursorListParams
 
+The hook takes the [options](#options) and is generic over the filter keys:
+
 ```ts
-useCursorListParams(config?): {
-  params: CursorListParams; // { limit, sortBy, sortOrder, search, cursor, dir, page, total?, filters }
-  actions: CursorListActions; // shared actions + goToFirst, goToLast, goToNext, goToPrevious
-  queryString: string;        // ready to send to the API
-  isDirty: boolean;
-  isPending: boolean;
-  filterSettings: ListFilterSettings; // how filter choices map to the URL, for useListControls
-}
+function useCursorListParams<TFilterKey extends string = string>(
+  options?: UseCursorListParamsOptions<TFilterKey>,
+): UseCursorListParamsResult<TFilterKey>;
 ```
 
-`goToNext(cursor, total?)` and `goToPrevious(cursor, total?)` take the cursors the API returned and do nothing when it's `null`. `goToLast(total?)` jumps to the end. Pass the `total` the first page reported, so later pages carry it in the URL and the API needn't count again.
+It returns an object with these fields:
+
+| Field            | Type                             | What it holds                                                                                |
+| ---------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `params`         | `CursorListParams<TFilterKey>`   | The state read from the URL, described in the next table.                                    |
+| `actions`        | `CursorListActions<TFilterKey>`  | The [shared actions](#actions), plus `goToFirst`, `goToNext`, `goToPrevious` and `goToLast`. |
+| `queryString`    | `string`                         | The query string to send the API, from `buildCursorListQueryString`.                         |
+| `isDirty`        | `boolean`                        | Whether anything but the page differs from the defaults.                                     |
+| `isPending`      | `boolean`                        | Whether a navigation is still rendering.                                                     |
+| `filterSettings` | `ListFilterSettings<TFilterKey>` | The `noFilterValue` and `filterDefaults` in use, for `useListControls`.                      |
+
+`params` holds these fields:
+
+| Field       | Type                                  | What it holds                                                                                                |
+| ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `limit`     | `number`                              | The page size.                                                                                               |
+| `sortBy`    | `string`                              | The sort field.                                                                                              |
+| `sortOrder` | `"asc" \| "desc"`                     | The sort order.                                                                                              |
+| `search`    | `string`                              | The search, or `""`.                                                                                         |
+| `cursor`    | `string`                              | The cursor token from a previous response, or `""` on the first page.                                        |
+| `direction` | `"" \| "forward" \| "back" \| "last"` | How the API reads `cursor`, described in the next list. Read from the URL's `dir` param.                     |
+| `page`      | `number`                              | The page reached, counting from 1, for display. Always 1 when `direction` is `""`.                           |
+| `total`     | `number \| undefined`                 | The total the first page reported, carried so later pages needn't count again. Only set when `direction` is. |
+| `filters`   | `ListFilters<TFilterKey>`             | The filters in force, defaults included, by key.                                                             |
+
+The URL and your API both carry it as `dir`; your API decides what it means for `cursor`. The values are:
+
+- `""`: the first page, with no cursor.
+- `"forward"`: the page after `cursor`, written by `goToNext`.
+- `"back"`: the page before `cursor`, written by `goToPrevious`.
+- `"last"`: the last page, with no cursor, written by `goToLast`.
+
+`queryString` sends `limit`, `sortBy`, `sortOrder`, `search`, `cursor`, `dir` and `total`, then each filter. It leaves out empty values and `page`.
+
+The pager actions take what the API reported:
+
+- `goToNext(cursor, total?)` and `goToPrevious(cursor, total?)` take the cursor from the latest response, and do nothing when it's `null`.
+- `goToLast(total?)` jumps to the last page, and `goToFirst()` returns to the first.
+- Pass the `total` the API reported, so the URL carries it to later pages.
+
+This toolbar filters events by status and pages through them. The pager buttons use `aria-disabled` rather than `disabled`, so focus stays on them at either end:
 
 ```tsx
 "use client";
 import { useCursorListParams } from "@timonwa/react-hooks/next";
 
-function EventsToolbar({ nextCursor, prevCursor, total }: PageInfo) {
-  const { params, actions, isDirty, isPending } = useCursorListParams({ filterKeys: ["status"] });
+type EventsToolbarProps = {
+  nextCursor: string | null;
+  previousCursor: string | null;
+  total: number;
+};
+
+export function EventsToolbar({ nextCursor, previousCursor, total }: EventsToolbarProps) {
+  const { params, actions, isDirty } = useCursorListParams({ filterKeys: ["status"] });
+
   return (
-    <>
-      <select value={params.filters.status ?? "all"} onChange={(e) => actions.setFilter("status", e.target.value)}>
-        <option value="all">All</option>
-        <option value="live">Live</option>
-      </select>
-      {isDirty && <button onClick={actions.reset}>Clear</button>}
-      <button disabled={!prevCursor || isPending} onClick={() => actions.goToPrevious(prevCursor, total)}>Previous</button>
-      <button disabled={!nextCursor || isPending} onClick={() => actions.goToNext(nextCursor, total)}>Next</button>
-    </>
+    <div>
+      <label>
+        Status
+        <select
+          value={params.filters.status ?? "all"}
+          onChange={(event) => actions.setFilter("status", event.target.value)}
+        >
+          <option value="all">All statuses</option>
+          <option value="live">Live</option>
+          <option value="ended">Ended</option>
+        </select>
+      </label>
+      <button
+        type="button"
+        aria-disabled={!isDirty}
+        onClick={() => isDirty && actions.reset()}
+      >
+        Clear
+      </button>
+      <button
+        type="button"
+        aria-disabled={previousCursor === null}
+        onClick={() => actions.goToPrevious(previousCursor, total)}
+      >
+        Previous page
+      </button>
+      <button
+        type="button"
+        aria-disabled={nextCursor === null}
+        onClick={() => actions.goToNext(nextCursor, total)}
+      >
+        Next page
+      </button>
+    </div>
   );
 }
 ```
 
+The page that renders the toolbar is in [Server helpers](#server-helpers).
+
 ## usePagedListParams
 
+The hook takes the [options](#options), including `toQuery`, and is generic over the filter keys:
+
 ```ts
-usePagedListParams(config?: { ...shared; toQuery?: PagedListQueryMapper }): {
-  params: PagedListParams;  // { page, limit, sortBy, sortOrder, search, filters }
-  actions: PagedListActions; // shared actions + setPage(page)
-  queryString: string;       // page & limit by default, or whatever toQuery returns
-  isDirty: boolean;
-  isPending: boolean;
-  filterSettings: ListFilterSettings;
-}
+function usePagedListParams<TFilterKey extends string = string>(
+  options?: UsePagedListParamsOptions<TFilterKey>,
+): UsePagedListParamsResult<TFilterKey>;
 ```
 
-`setPage(page)` jumps to any page; page 1 leaves the URL. The query string sends `page`, `limit`, `search`, the filters, and `sortBy`/`sortOrder` only when a sort is set. For an API with its own names, pass `toQuery` — a stable, module-level function, since a new one each render rebuilds the query string.
+It returns the same fields as `useCursorListParams`, with two differences:
+
+- `params` is a `PagedListParams<TFilterKey>`: `page` (counting from 1), `limit`, `sortBy` (`""` when unsorted), `sortOrder`, `search` and `filters`.
+- `actions` adds `setPage(page)` to the shared actions. It goes to any page from 1 up, and page 1 leaves the URL. It doesn't know the page count, so stop at the last page yourself, or let `useListControls` do it.
+
+`queryString` sends `page`, `limit`, `search` and the filters, leaving out empty values. It sends `sortBy` and `sortOrder` only when a sort is set.
+
+For an API with its own param names, pass `toQuery`. This list fetches with TanStack Query and maps the page onto `skip` and `take`:
 
 ```tsx
 "use client";
+import { useQuery } from "@tanstack/react-query";
 import { type PagedListQueryMapper, usePagedListParams } from "@timonwa/react-hooks/next";
+import { fetchUsers } from "@/lib/users";
 
-const toSkipTake: PagedListQueryMapper = (p) => ({
-  skip: (p.page - 1) * p.limit,
-  take: p.limit,
-  search: p.search,
-  ...p.filters,
+// Module level, so the hook gets the same function on every render.
+const toSkipTake: PagedListQueryMapper<"role"> = (params) => ({
+  skip: (params.page - 1) * params.limit,
+  take: params.limit,
+  search: params.search,
+  ...params.filters,
 });
 
-function UsersTable() {
+export function UsersPager() {
   const { params, actions, queryString } = usePagedListParams({
     defaultLimit: 20,
     filterKeys: ["role"],
     toQuery: toSkipTake,
   });
-  const { data } = useQuery({ queryKey: ["users", queryString], queryFn: () => fetchUsers(queryString) });
-  return <Pagination page={params.page} totalPages={data?.totalPages ?? 1} onChange={actions.setPage} />;
+  const { data } = useQuery({
+    queryKey: ["users", queryString],
+    queryFn: () => fetchUsers(queryString),
+  });
+  const pageCount = data?.pageCount ?? 1;
+  const { page } = params;
+
+  return (
+    <nav aria-label="Users pages">
+      <p>
+        Page {page} of {pageCount}
+      </p>
+      <button
+        type="button"
+        aria-disabled={page <= 1}
+        onClick={() => page > 1 && actions.setPage(page - 1)}
+      >
+        Previous page
+      </button>
+      <button
+        type="button"
+        aria-disabled={page >= pageCount}
+        onClick={() => page < pageCount && actions.setPage(page + 1)}
+      >
+        Next page
+      </button>
+    </nav>
+  );
 }
 ```
 
+Define `toQuery` at module level, as the example does. A new function on every render makes the hook build the query string again each time.
+
 ## Server helpers
 
+`@timonwa/react-hooks/next/server` has no `"use client"` banner, so a Server Component can call these functions:
+
 ```ts
-parseCursorListParams(searchParams: SearchParamsInput, config?): Promise<CursorListParams>
-parsePagedListParams(searchParams: SearchParamsInput, config?): Promise<PagedListParams>
-buildCursorListQueryString(params: CursorListParams): string
-buildPagedListQueryString(params: PagedListParams, toQuery?: PagedListQueryMapper): string
-getListPageRange(params: { page; limit; dir? }, result: { total; totalPages }): { page; from; to } | null
-getFilterValues(filters: Record<string, string>, key: string): string[]
-withSortableColumns<T extends { id: string }>(columns: readonly T[], sortFields: readonly string[]): (T & { sortable: boolean })[]
+function parseCursorListParams<TFilterKey extends string = string>(
+  searchParams: SearchParamsInput,
+  options?: ListParamOptions<TFilterKey>,
+): Promise<CursorListParams<TFilterKey>>;
+function parsePagedListParams<TFilterKey extends string = string>(
+  searchParams: SearchParamsInput,
+  options?: ListParamOptions<TFilterKey>,
+): Promise<PagedListParams<TFilterKey>>;
+function parseCursorListSearchParams<TFilterKey extends string = string>(
+  searchParams: URLSearchParams,
+  options?: ListParamOptions<TFilterKey>,
+): CursorListParams<TFilterKey>;
+function parsePagedListSearchParams<TFilterKey extends string = string>(
+  searchParams: URLSearchParams,
+  options?: ListParamOptions<TFilterKey>,
+): PagedListParams<TFilterKey>;
+function buildCursorListQueryString(params: CursorListParams): string;
+function buildPagedListQueryString(
+  params: PagedListParams,
+  toQuery?: PagedListQueryMapper,
+): string;
+function getListPageRange(
+  params: { page: number; limit: number; direction?: string },
+  counts: { total: number; pageCount: number },
+): { page: number; from: number; to: number } | null;
+function getFilterValues<TFilterKey extends string = string>(
+  filters: Readonly<Partial<Record<TFilterKey, string>>>,
+  key: TFilterKey,
+): string[];
+function markSortableColumns<TColumn extends { id: string }>(
+  columns: readonly TColumn[],
+  sortFields: readonly string[],
+): (TColumn & { isSortable: boolean })[];
 ```
 
-`@timonwa/react-hooks/next/server` has no `"use client"` banner, so a Server Component can call these. `parseCursorListParams` and `parsePagedListParams` take a page's `searchParams` prop (awaited for you) and read it exactly as the matching hook does on the client — pass the same `filterKeys` and defaults on both sides. The `…SearchParams` variants take a `URLSearchParams` instead. `getListPageRange` gives the numbers for a "11–20 of 41" line in either model. `withSortableColumns` marks the columns whose `id` is one of the sort fields the API accepts, so a header never offers a sort the API would refuse. These last three are also exported from `/next` for client components. For reading other params from `searchParams`, see [search params](search-params.md).
+Each one does this:
+
+| Function                                                    | What it does                                                                                                                             |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseCursorListParams`, `parsePagedListParams`             | Read a page's `searchParams` prop, awaiting it for you, exactly as the matching hook reads the URL. Pass the same options on both sides. |
+| `parseCursorListSearchParams`, `parsePagedListSearchParams` | The same, from a `URLSearchParams`, such as a route handler's `request.nextUrl.searchParams`.                                            |
+| `buildCursorListQueryString`, `buildPagedListQueryString`   | The query string to send the API, the same one the hook returns as `queryString`.                                                        |
+| `getListPageRange`                                          | The numbers for a "11–20 of 41" line, in either model. `direction: "last"` resolves to the final page. Returns `null` when `total` is 0. |
+| `getFilterValues`                                           | A multi-choice filter's values, trimmed, with blanks dropped. Returns `[]` when the filter isn't set, which means "all".                 |
+| `markSortableColumns`                                       | Marks each column whose `id` is a sort field the API accepts, so a header never offers a sort the API would refuse.                      |
+
+`getListPageRange`, `getFilterValues`, `markSortableColumns`, `NO_FILTER_VALUE` and `FILTER_VALUE_SEPARATOR` are also exported from `/next`, for Client Components. For reading other params from `searchParams`, see [getFirstSearchParam and formatSearchParamsQuery](search-params.md).
+
+This page parses the URL, fetches the first page of events and renders the [toolbar](#usecursorlistparams) inside `<Suspense>`:
 
 ```tsx
 // app/events/page.tsx
 import {
   buildCursorListQueryString,
   parseCursorListParams,
-  type SearchParamsInput,
+  type SearchParamsRecord,
 } from "@timonwa/react-hooks/next/server";
+import { Suspense } from "react";
+import { fetchEvents } from "@/lib/events";
+import { EventsTable } from "./events-table";
+import { EventsToolbar } from "./events-toolbar";
 
-export default async function EventsPage({ searchParams }: { searchParams: SearchParamsInput }) {
+type EventsPageProps = { searchParams: Promise<SearchParamsRecord> };
+
+export default async function EventsPage({ searchParams }: EventsPageProps) {
   const params = await parseCursorListParams(searchParams, { filterKeys: ["status"] });
   const page = await fetchEvents(buildCursorListQueryString(params));
-  return <EventsTable page={page} />;
+
+  return (
+    <>
+      <h1>Events</h1>
+      <Suspense fallback={null}>
+        <EventsToolbar
+          nextCursor={page.nextCursor}
+          previousCursor={page.previousCursor}
+          total={page.total}
+        />
+      </Suspense>
+      <EventsTable events={page.events} />
+    </>
+  );
 }
 ```
+
+## Constants and types
+
+The constants each model is built from:
+
+| Constant                     | Value                                                                                      | Exported from           |
+| ---------------------------- | ------------------------------------------------------------------------------------------ | ----------------------- |
+| `NO_FILTER_VALUE`            | `"all"`                                                                                    | `/next`, `/next/server` |
+| `FILTER_VALUE_SEPARATOR`     | `","`                                                                                      | `/next`, `/next/server` |
+| `CURSOR_LIST_RESERVED_KEYS`  | `["limit", "sortBy", "sortOrder", "search", "cursor", "dir", "page", "total"]`             | `/next/server`          |
+| `PAGED_LIST_RESERVED_KEYS`   | `["limit", "sortBy", "sortOrder", "search", "page"]`                                       | `/next/server`          |
+| `CURSOR_DIRECTIONS`          | `["forward", "back", "last"]`                                                              | `/next/server`          |
+| `DEFAULT_CURSOR_LIST_CONFIG` | `{ defaultLimit: 10, maxLimit: 50, defaultSortBy: "createdAt", defaultSortOrder: "desc" }` | `/next/server`          |
+| `DEFAULT_PAGED_LIST_CONFIG`  | `{ defaultLimit: 10, maxLimit: 100, defaultSortBy: "", defaultSortOrder: "desc" }`         | `/next/server`          |
+
+Every type in the signatures is exported by name:
+
+- From both `/next` and `/next/server`: `ListParamOptions`, `ListParamDefaults`, `ListFilters`, `ListSortOrder`, `ListPageRange`, `ListPageRangeCounts`, `CursorListParams`, `CursorDirection`, `PagedListParams` and `PagedListQueryMapper`.
+- From `/next` only: `UseCursorListParamsOptions`, `UseCursorListParamsResult`, `UsePagedListParamsOptions`, `UsePagedListParamsResult`, `CursorListActions`, `PagedListActions`, `CommonListActions`, `ListUrlOptions`, `ListFilterSettings` and `ListHistoryMode`.
+- From `/next/server` only: `SearchParamsInput`, a page's `searchParams` prop before or after it's awaited.
+
+## Accessibility
+
+The hooks change the URL; the page around them still has to tell the user what happened:
+
+- Set `aria-busy={isPending}` on the list's region while it reloads, rather than only dimming it.
+- Announce the outcome in a polite live region that stays mounted, such as "Showing 11–20 of 41 events". Take the numbers from `getListPageRange`.
+- Navigation keeps the scroll position, so after a page change move focus to the list's heading, with `tabIndex={-1}` on it. Otherwise keyboard users stay on the pager with no sign the rows changed.
+- Give the search box and every filter control a visible label.
+
+[`useListControls`](list-controls.md#accessibility) covers the rest of a table's controls: sortable headers, the pager and filter chips.

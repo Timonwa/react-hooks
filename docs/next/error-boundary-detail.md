@@ -2,42 +2,89 @@
 
 [← All hooks](../README.md)
 
-The one detail a Next.js error page should show: the error message in development, a reference code in production.
+The one detail a Next.js error page can safely show: the error's message in development, or a reference code in production.
+
+Call it in an error boundary (`error.tsx` or `global-error.tsx`) with the `error` prop as it arrives. Import it from `@timonwa/react-hooks/next`.
+
+## Signature
+
+The function takes the thrown value, whatever its type, and returns which detail to show:
 
 ```ts
-import { getErrorBoundaryDetail } from "@timonwa/react-hooks/next";
+function getErrorBoundaryDetail(error: unknown): ErrorBoundaryDetail;
 
-getErrorBoundaryDetail(error: Error & { digest?: string }): {
-  value: string | undefined; // what to show, or undefined when nothing is safe to show
-  isMessage: boolean;        // true: the error itself; false: a digest that only points at it
-}
+type ErrorBoundaryDetail =
+  { kind: "message" | "digest"; text: string } | { kind: "none" };
 ```
 
-Next passes the real `message` to an error boundary (`error.tsx`, `global-error.tsx`) in development, but replaces it with a `digest` in production, because a message can carry a file path, a URL or a token. So the two are never both worth showing. In development the message tells you what went wrong. In production the digest is the only thing a person can quote that also appears in your server logs, so support can find the real error.
+Each `kind` means:
 
-It reads `NODE_ENV`, which follows how the app was built, not which environment it's deployed to: a staging deploy of a production build shows the digest. A blank or missing message falls back to the digest.
+| `kind`      | `text` holds                                           | What to show                                                                              |
+| ----------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `"message"` | The error's own message. Only returned in development. | The message, as it is.                                                                    |
+| `"digest"`  | The digest Next.js attached to a server error.         | The digest as a reference to quote to support, because your server logs hold the same id. |
+| `"none"`    | Nothing.                                               | Only your own text, such as "Something went wrong".                                       |
+
+## What it returns
+
+Next.js passes different things to an error boundary depending on where the error was thrown and how the app was built:
+
+| Thrown in          | Development | Production                                                                                                 |
+| ------------------ | ----------- | ---------------------------------------------------------------------------------------------------------- |
+| A Server Component | `message`   | `digest`. Next.js replaces the real message, which could leak a file path, a URL or a token.               |
+| A Client Component | `message`   | `none`. The error has no digest, and its own message may be raw technical text that no server log matches. |
+
+- A thrown value that isn't an `Error` is read safely. In development, a thrown string is returned as the message.
+- A blank or missing message falls back to the digest, then to `none`.
+- It reads `NODE_ENV`, which follows how the app was built, not where it's deployed. A staging deploy of a production build shows the digest.
+
+## Example
+
+This error page shows the detail and offers a retry. It moves focus to its heading when it appears:
 
 ```tsx
+// app/dashboard/error.tsx
 "use client";
 import { getErrorBoundaryDetail } from "@timonwa/react-hooks/next";
+import { useEffect, useRef } from "react";
 
-export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+type DashboardErrorProps = { error: unknown; retry: () => void };
+
+export default function DashboardError({ error, retry }: DashboardErrorProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const detail = getErrorBoundaryDetail(error);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   return (
-    <main>
-      <h1>Something went wrong</h1>
-      {detail.value &&
-        (detail.isMessage ? (
-          <pre>{detail.value}</pre>
-        ) : (
-          <p>
-            If it keeps happening, contact support with this reference: <code>{detail.value}</code>
-          </p>
-        ))}
-      <button onClick={reset}>Try again</button>
-    </main>
+    <div>
+      <h1 ref={headingRef} tabIndex={-1}>
+        Something went wrong
+      </h1>
+      {detail.kind === "message" && <pre>{detail.text}</pre>}
+      {detail.kind === "digest" && (
+        <p>
+          If it keeps happening, contact support and quote this reference:{" "}
+          <code>{detail.text}</code>
+        </p>
+      )}
+      <button type="button" onClick={retry}>
+        Try again
+      </button>
+    </div>
   );
 }
 ```
 
-**Accessibility.** Give the error page a real heading so screen-reader users land on what happened, and say what to do next — try again, go back, or contact support. Show the reference as text people can select and copy (pair it with [`useCopyFeedback`](../files/use-copy-feedback.md) for a copy button), never only in an image or a tooltip.
+- `retry` is stable from Next.js 16.3, and fetches and renders the segment again. Earlier versions pass `reset`, which renders again without fetching. Call whichever your version passes.
+- `error.tsx` renders inside its layout, so it uses a `<div>` rather than a second `<main>`. Use the heading level the page's own heading would have.
+- `global-error.tsx` replaces the root layout, so it renders its own `<html>`, `<body>` and `<main>`.
+- A Client Component's error never reaches your server logs. If you use an error-reporting service, report `error` from an effect in the boundary.
+
+## Accessibility
+
+- Move focus to the heading when the error page appears, with `tabIndex={-1}` on it. Otherwise focus stays on the control that failed, or drops to the page, and a screen reader announces nothing.
+- Say what happened in the heading, and what to do next: try again, go back, or contact support.
+- Show the reference as text the user can select and copy, never only in an image or a tooltip. [`useCopyFeedback`](../files/use-copy-feedback.md) adds a copy button.

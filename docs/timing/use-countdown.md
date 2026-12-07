@@ -2,25 +2,64 @@
 
 [← All hooks](../README.md)
 
-Ticks from N seconds down to 0, with an `M:SS` label.
+Counts down from N seconds to 0, with an `M:SS` label.
 
 ```ts
-useCountdown(durationSeconds: number): {
-  remaining: number;   // seconds left, 0 when idle
-  formatted: string;   // "M:SS", e.g. "1:05"
-  isActive: boolean;   // remaining > 0
-  start: () => void;   // (re)start from durationSeconds
-}
+useCountdown(durationSeconds: number): UseCountdownResult
+
+type UseCountdownResult = {
+  remainingSeconds: number; // 0 while idle
+  formatted: string;        // "M:SS", such as "1:05"
+  isActive: boolean;        // remainingSeconds > 0
+  start: () => void;        // starts, or restarts, from durationSeconds
+};
 ```
 
-Counts down once per second from `durationSeconds` to 0. Call `start()` to kick it off (or restart it); it begins idle. It's measured against the clock rather than by counting timer ticks — browsers slow timers in background tabs, so a tick count would still show "Resend in 0:30" long after the wait ended — and a tab coming back re-reads the clock at once.
+The countdown starts idle, with `remainingSeconds` at 0. Call `start()` to run it from `durationSeconds`, or to restart it from the full duration while it's running. It updates once per second.
 
-Don't put `formatted` inside an `aria-live` region: it would be announced every second. Announce the start and the end instead, and keep the button's own label up to date. The classic use is a resend-code cooldown:
+It measures against the clock rather than counting timer ticks. Browsers slow timers in background tabs, so a tick count would still show "Resend in 0:30" long after the wait ended. When the tab becomes visible again, the hook re-reads the clock at once.
+
+**Accessibility.** Don't put `formatted` in a live region, because it would be announced every second. Announce the start and the end instead. Keep the button focusable while the countdown runs: mark it `aria-disabled` and ignore presses, rather than setting `disabled`, which drops focus to `<body>`.
+
+The following button resends a code, then waits a minute before it can send another. It announces both moments:
 
 ```tsx
-const { formatted, isActive, start } = useCountdown(60);
+import { useState } from "react";
+import { useCountdown } from "@timonwa/react-hooks";
 
-<button onClick={() => { resendCode(); start(); }} disabled={isActive}>
-  {isActive ? `Resend in ${formatted}` : "Resend code"}
-</button>;
+type ResendCodeButtonProps = { resendCode: () => Promise<void> };
+
+export function ResendCodeButton({ resendCode }: ResendCodeButtonProps) {
+  const { formatted, isActive, start } = useCountdown(60);
+  const [result, setResult] = useState<"idle" | "sent" | "failed">("idle");
+
+  const resend = async () => {
+    try {
+      await resendCode();
+      start();
+      setResult("sent");
+    } catch {
+      setResult("failed");
+    }
+  };
+
+  const messages = {
+    idle: "",
+    sent: isActive ? "We sent a new code." : "You can ask for another code now.",
+    failed: "We couldn't send a new code. Try again.",
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-disabled={isActive}
+        onClick={isActive ? undefined : () => void resend()}
+      >
+        {isActive ? `Resend code in ${formatted}` : "Resend code"}
+      </button>
+      <p role="status">{messages[result]}</p>
+    </>
+  );
+}
 ```
