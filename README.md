@@ -1,6 +1,8 @@
 # @timonwa/react-hooks
 
-Typed React hooks for the DOM problems every app hits — theming with flash-free dark mode, media queries, cookie consent, countdowns, object URLs that never leak, click-outside, overlay dismissal, tab visibility, and page titles. Client-side by design and framework-agnostic: nothing here assumes Next.js, a router, a CSS library, or any state library.
+Typed React hooks I reuse across my projects — theming with flash-free dark mode, media queries, stored state, scroll-spy and in-view detection, overlay dismissal, polling, countdowns, object URLs that never leak, cookie consent, and page titles — plus Next.js App Router hooks for list state (cursor or page-numbered) and panels kept in the URL. It's built for my own apps first and published openly; you're welcome to use it.
+
+The main entry is client-side and framework-agnostic: nothing in `@timonwa/react-hooks` assumes Next.js, a router, a CSS library, or any state library. The Next.js hooks live on their own entry, [`@timonwa/react-hooks/next`](#nextjs-app-router), so the main entry never pulls `next` in.
 
 [![npm](https://img.shields.io/npm/v/@timonwa/react-hooks)](https://www.npmjs.com/package/@timonwa/react-hooks)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-timonwa-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/timonwa)
@@ -14,7 +16,7 @@ npm install @timonwa/react-hooks
 # or: pnpm add @timonwa/react-hooks · yarn add @timonwa/react-hooks
 ```
 
-Requires React 18 or 19.
+Requires React 18 or 19. The `/next` entry also needs Next.js 15 or later; `next` is an optional peer dependency, so projects that don't use that entry don't need it.
 
 ```tsx
 import { useDebouncedValue } from "@timonwa/react-hooks";
@@ -130,6 +132,7 @@ element.scrollIntoView({ behavior: skipAnimation ? "auto" : "smooth" });
 | Hook | What it does |
 | --- | --- |
 | [`useClickOutside`](#useclickoutside) | Dismissal for non-modal floating UI (dropdowns, popovers, tooltips) |
+| [`useEscapeKey`](#useescapekey) | Escape-to-close for non-modal floating UI — the keyboard half of `useClickOutside` |
 | [`useMountTransition`](#usemounttransition) | Enter/exit CSS transitions for anything that mounts and unmounts |
 | [`useOverlayDismiss`](#useoverlaydismiss) | The modal shell — Escape, scroll lock, and focus handling for dialogs, drawers, sheets, palettes |
 
@@ -155,6 +158,32 @@ useClickOutside({
   refs: [menuRef, buttonRef],
   enabled: isOpen, // no listener at all while closed
   onClickOutside: () => setIsOpen(false),
+});
+```
+
+### useEscapeKey
+
+```ts
+useEscapeKey(options: {
+  onEscape: () => void;
+  enabled?: boolean; // default: true
+}): void
+```
+
+Calls `onEscape` when Escape is pressed. It's the keyboard half of dismissing non-modal floating UI, so pair it with [`useClickOutside`](#useclickoutside) for the pointer half. Modal surfaces get Escape from [`useOverlayDismiss`](#useoverlaydismiss) and don't need this.
+
+Open layers form a stack shared with `useOverlayDismiss`: only the one opened last responds, so Escape in a menu inside a dialog closes the menu, and the next press closes the dialog (the WAI-ARIA behaviour). An Escape that something inside already handled (`event.preventDefault()`, as a combobox clearing its input does) or one pressed mid-IME-composition is left alone.
+
+**Accessibility.** When a popup closes by keyboard, move focus back to the control that opened it, or keyboard users are dropped at the top of the page — do it in `onEscape`, as below. The trigger should also carry `aria-expanded` and `aria-controls`.
+
+```tsx
+useClickOutside({ refs: [menuRef, buttonRef], enabled: isOpen, onClickOutside: close });
+useEscapeKey({
+  enabled: isOpen,
+  onEscape: () => {
+    close();
+    buttonRef.current?.focus();
+  },
 });
 ```
 
@@ -199,6 +228,8 @@ useOverlayDismiss(options: {
 
 The behaviours every **modal** overlay shares, in one hook: **Escape** calls `onDismiss`, the body is scroll-locked while `open`, and focus management is handled — focus moves into the panel when it opens (preferring an element marked `[data-autofocus]`, else the first focusable element, else the panel itself), **Tab and Shift+Tab cycle within the panel** while it's open (the WAI-ARIA dialog pattern), and focus returns to the previously focused element on close.
 
+Dialogs can stack. Escape goes to the topmost layer only (see [`useEscapeKey`](#useescapekey)), and only the topmost dialog traps Tab, so a confirmation opened over a drawer keeps focus.
+
 **When to use it:** any surface that takes over the page and blocks interaction behind it — dialogs, drawers, bottom sheets, command palettes (⌘K), image lightboxes, full-screen mobile nav. Escape, scroll lock, and focus handling are what make a modal accessible, so none of them are optional.
 
 **When not to:** non-modal floating UI (dropdowns, tooltips, popovers), where the page behind stays interactive — scroll-locking it or moving focus there would be a bug; use [`useClickOutside`](#useclickoutside) for those. Click-outside is deliberately not bundled here either, because modals vary on backdrop-click behaviour (a ⌘K palette dismisses, an unsaved-changes dialog shouldn't) — put that on your own backdrop (see the example). Pair with [`useMountTransition`](#usemounttransition) when the overlay animates in and out.
@@ -225,6 +256,7 @@ function Drawer({ open, onClose, children }) {
 | --- | --- |
 | [`useCountdown`](#usecountdown) | Ticks from N seconds down to 0, with an `M:SS` label |
 | [`useDebouncedValue`](#usedebouncedvalue) | Debounced copy of a fast-changing value |
+| [`usePollWhileVisible`](#usepollwhilevisible) | Runs a callback on an interval, only while the tab is visible |
 
 ### useCountdown
 
@@ -262,6 +294,82 @@ const debouncedQuery = useDebouncedValue(query, 300);
 useEffect(() => {
   if (debouncedQuery) search(debouncedQuery);
 }, [debouncedQuery]);
+```
+
+### usePollWhileVisible
+
+```ts
+usePollWhileVisible(
+  onTick: () => unknown,
+  intervalMs: number,
+  options?: {
+    enabled?: boolean;       // default: true
+    tickOnVisible?: boolean; // default: false — tick at once when the tab comes back
+  },
+): void
+```
+
+Calls `onTick` every `intervalMs` while the tab is visible, and not at all while it's hidden, since a background tab has nobody to show fresh data to. `onTick` may return a promise: the next wait starts once it settles, so a slow request is never overlapped by the next one. A tick that throws or rejects is reported like any uncaught error (`reportError`) and polling carries on. With `tickOnVisible`, a tab coming back ticks straight away and the wait starts over, so the reader never sits on stale data for a whole interval. A new `onTick` closure each render doesn't restart the clock.
+
+```tsx
+const router = useRouter();
+usePollWhileVisible(() => router.refresh(), 30_000, { tickOnVisible: true });
+```
+
+## Viewport
+
+| Hook | What it does |
+| --- | --- |
+| [`useActiveSection`](#useactivesection) | The id of the section being read, for a table of contents or in-page nav |
+| [`useInView`](#useinview) | Whether an element is on screen, and whether it has been scrolled past |
+
+### useActiveSection
+
+```ts
+useActiveSection(
+  ids: readonly string[],      // section element ids, in page order
+  options?: { offset?: number }, // default: 120 — the reading line, in px from the top
+): string | null
+```
+
+Returns the id of the last section whose top has scrolled past the reading line, or `null` before the first one reaches it. At the very bottom of the page the last section wins, since a short final section may never reach the line. It listens to scroll (throttled to one read per frame) rather than using `IntersectionObserver`, because a section taller than the screen keeps "intersecting" the whole way through and the highlight would lag. `null` on the server.
+
+```tsx
+const activeId = useActiveSection(sections.map((s) => s.id)) ?? sections[0]?.id;
+
+{sections.map((s) => (
+  <a key={s.id} href={`#${s.id}`} aria-current={s.id === activeId ? "location" : undefined}>
+    {s.title}
+  </a>
+))}
+```
+
+### useInView
+
+```ts
+useInView<T extends Element = Element>(options?: {
+  rootMargin?: string;           // default: "0px"
+  threshold?: number | number[]; // default: 0
+  once?: boolean;                // default: false — stop watching after the first sighting
+  enabled?: boolean;             // default: true
+  targetId?: string;             // watch the element with this id instead of using `ref`
+}): { ref: (element: T | null) => void; isInView: boolean; hasScrolledPast: boolean }
+```
+
+Watches an element with `IntersectionObserver`. Attach `ref` to the element; it's a callback ref, so an element that mounts later or is swapped out is picked up. For an element rendered by another component, pass its `targetId` instead. `hasScrolledPast` is true when the element is out of view above the viewport, which tells "the reader has gone past the hero" apart from "the reader hasn't reached it yet" — the difference a sticky buy bar needs. Use `once` for reveal-on-scroll animations, and a bottom `rootMargin` to start loading the next page before the reader arrives. Both values are `false` until the first observation. Where `IntersectionObserver` is missing, `isInView` is `true`, so content revealed on scroll is never left hidden.
+
+**Accessibility.** Content that's visually hidden until something scrolls into view must be hidden from assistive tech and the keyboard too — set `inert` (or `aria-hidden` plus `tabIndex={-1}` on its controls) while it's hidden, as below. Gate reveal animations on [`usePrefersReducedMotion`](#useprefersreducedmotion) or a `motion-reduce` style, and never make content reachable only by scrolling: an infinite-scroll sentinel still needs a real "Load more" button for keyboard and switch users.
+
+```tsx
+// A sticky bar that appears once the hero has scrolled off the top
+const { ref, hasScrolledPast } = useInView<HTMLElement>();
+<section ref={ref}>…</section>;
+<aside inert={!hasScrolledPast} aria-label="Buy">…</aside>;
+
+// Infinite scroll a screen early, with a button for everyone who doesn't scroll
+const { ref, isInView } = useInView<HTMLDivElement>({ rootMargin: "0px 0px 100% 0px" });
+useEffect(() => { if (isInView && hasMore) loadMore(); }, [isInView, hasMore, loadMore]);
+<div ref={ref}><button onClick={loadMore}>Load more</button></div>;
 ```
 
 ## Forms and scrolling
@@ -395,9 +503,37 @@ function UploadQueue({ queue }: { queue: QueueItem[] }) {
 
 | Hook | What it does |
 | --- | --- |
+| [`useBeforeUnload`](#usebeforeunload) | Asks the browser to confirm before the page is reloaded or closed |
+| [`useCanShareNatively`](#usecansharenatively) | Whether to offer the device's own share sheet |
 | [`useCookieConsent`](#usecookieconsent) | Reactive cookie-consent state for any consent platform, via adapters |
 | [`usePageTitle`](#usepagetitle) | Page-declared titles rendered by a shared header (the Linear/Notion pattern) |
+| [`useStoredState`](#usestoredstate) | `useState` persisted to localStorage or sessionStorage, hydration-safe and synced across tabs |
 | [`useVisibilityChange`](#usevisibilitychange) | Callbacks when the tab is hidden or becomes visible again |
+
+### useBeforeUnload
+
+```ts
+useBeforeUnload(enabled: boolean): void
+```
+
+While `enabled`, the browser asks for confirmation before the page is reloaded, closed, or left for another site — for unsaved edits, uploads in flight, or anything shown once that would be lost. Browsers show their own wording; a custom message isn't possible. Navigation inside a client-side router (its links, Back within the app) never fires `beforeunload`, so that needs a router-level guard. Pass `false` as soon as the work is saved: the listener is only attached while enabled, because a standing one keeps some browsers from caching the page for instant Back and Forward.
+
+```tsx
+useBeforeUnload(form.formState.isDirty);
+```
+
+### useCanShareNatively
+
+```ts
+useCanShareNatively(data?: ShareData): boolean
+```
+
+Whether to offer the device's own share sheet: true only on a touch device (`pointer: coarse`) whose browser has `navigator.share`. Pass `data` to also check it with `navigator.canShare`, since some browsers reject certain payloads such as files. Desktop browsers that expose the API get `false`, because people there expect a share menu of copy-link and social buttons instead. `false` on the server and first paint, then the real answer.
+
+```tsx
+const canShare = useCanShareNatively();
+{canShare ? <button onClick={() => navigator.share({ title, url })}>Share</button> : <ShareMenu url={url} />}
+```
 
 ### useCookieConsent
 
@@ -476,6 +612,26 @@ const { title } = usePageTitle();
 return <h1>{title ?? "Dashboard"}</h1>;
 ```
 
+### useStoredState
+
+```ts
+useStoredState<T>(
+  key: string,
+  fallback: T,
+  options?: { storage?: "local" | "session" }, // default: "local"
+): readonly [value: T, setValue: (next: T | ((previous: T) => T)) => void, isLoaded: boolean]
+```
+
+`useState` that survives a refresh, stored as JSON. Storage is read in an effect after mount, so a server-rendered page hydrates with `fallback` and then picks up the stored value; `isLoaded` turns true once that read has happened, for UI that would otherwise flash the fallback (a dismissed notice reappearing for a frame). The setter writes straight to storage, so the fallback is never written over a stored value. Other components using the same key stay in step, in this tab and in other tabs (through the `storage` event). Use `storage: "session"` for state that should end with the tab. A value that isn't valid JSON, or storage that's blocked or full, falls back quietly.
+
+```tsx
+const [cart, setCart, isLoaded] = useStoredState<CartItem[]>("cart", []);
+setCart((items) => [...items, item]);
+
+const [dismissed, setDismissed, isLoaded] = useStoredState("notice:billing", false, { storage: "session" });
+if (!isLoaded || dismissed) return null;
+```
+
 ### useVisibilityChange
 
 ```ts
@@ -495,9 +651,184 @@ useVisibilityChange({
 });
 ```
 
+## Next.js App Router
+
+```ts
+import { useCursorListParams, usePagedListParams, usePanelParam } from "@timonwa/react-hooks/next";
+import { parseCursorListParams, parsePagedListParams } from "@timonwa/react-hooks/next/server";
+```
+
+| Export | What it does |
+| --- | --- |
+| [`useCursorListParams`](#usecursorlistparams) | List state in the URL for backends that page by cursor (Firestore) |
+| [`usePagedListParams`](#usepagedlistparams) | List state in the URL for backends that page by number or offset |
+| [`usePanelParam`](#usepanelparam) | A drawer or dialog whose open state is a search param |
+| [Server helpers](#server-helpers) | The same parsers for Server Components, plus the API query builders and page range |
+
+These hooks use `next/navigation`, so they need the App Router and Next.js 15 or later. Keeping state in the URL means refresh, Back, and open-in-new-tab all land on the same view, and a Server Component can read the same state from its `searchParams` prop.
+
+### List params: which one
+
+Pick by how the API pages. **`useCursorListParams`** is for a backend that pages by cursor, as Firestore does — "next" and "previous" carry a cursor token from the last response, and the page number is display-only. **`usePagedListParams`** is for a backend that pages by number or offset, typically one another team builds — any page can be jumped to, and `toQuery` maps the state onto the API's own param names.
+
+Both behave the same way everywhere else:
+
+- **Filters are an allowlist.** Only params named in `filterKeys` are read as filters. A param that a drawer, a tab, or an OAuth callback put in the URL is never mistaken for one, never makes the list look filtered, and survives `reset()`.
+- **Defaults stay out of the URL.** The default limit and sort, page 1, and the "no filter" value (`"all"`, or a filter's entry in `filterDefaults`) are removed rather than written, so the URL only shows what's changed.
+- **Any change that means a different list returns to page 1.**
+- **History:** changes push an entry by default, so Back undoes a filter, sort, or page. `setSearch` (live, as the user types) always replaces; `submitSearch` pushes once. Two actions in the same tick both apply.
+- **Navigation runs in a transition** with `scroll: false`, so the route's Server Components refetch and `isPending` can drive a loading state. Pass `transition` to share one `useTransition` with the rest of the page.
+- **`isDirty`** is true when the limit, sort, search, or filters differ from the defaults — the cue for a Clear button. Being on a later page doesn't count.
+
+**Wrap the list in `<Suspense>`.** Both hooks read `useSearchParams()`, and Next.js requires a Suspense boundary above any client component that does, or a statically rendered page fails to build. Put the boundary around the toolbar and table, not the whole page.
+
+**Accessibility.** The hooks change the URL; the page around them still has to tell people what happened:
+
+- Set `aria-busy={isPending}` on the list region while it reloads, rather than only dimming it.
+- Announce the outcome in a polite live region that stays mounted — "Showing 11–20 of 41 events", or "No events match these filters" — using [`getListPageRange`](#server-helpers) for the numbers.
+- Navigation uses `scroll: false`, so after a page change move focus to the list's heading or the table (with `tabIndex={-1}`), or keyboard users stay on the pager with no sign the rows changed.
+- Debounce live search before calling `setSearch` — every call is a navigation — with [`useDebouncedValue`](#usedebouncedvalue), and give the search input a label.
+- Mark the current page in a pager with `aria-current="page"`, and the active sort column header with `aria-sort`.
+
+Shared config, on top of each hook's own:
+
+```ts
+{
+  defaultLimit?: number;                   // default: 10
+  maxLimit?: number;                       // default: 50 (cursor), 100 (paged) — a hand-edited ?limit= is capped
+  defaultSortBy?: string;                  // default: "createdAt" (cursor), "" — no sort sent (paged)
+  defaultSortOrder?: "asc" | "desc";       // default: "desc"
+  filterKeys?: readonly string[];          // the filter params this list owns
+  filterDefaults?: Record<string, string>; // a filter's own default, where it isn't "all"
+  noFilterValue?: string;                  // default: "all"
+  historyMode?: "push" | "replace";        // default: "push"
+  transition?: [boolean, TransitionStartFunction];
+}
+```
+
+Shared actions: `setLimit(limit)`, `setSort(sortBy, sortOrder)`, `setSearch(value)`, `submitSearch(value)`, `setFilter(key, value)`, `setFilters(values)`, `reset()`.
+
+### useCursorListParams
+
+```ts
+useCursorListParams(config?): {
+  params: CursorListParams; // { limit, sortBy, sortOrder, search, cursor, dir, page, total?, filters }
+  actions: CursorListActions; // shared actions + goToFirst, goToLast, goToNext, goToPrevious
+  queryString: string;        // ready to send to the API
+  isDirty: boolean;
+  isPending: boolean;
+}
+```
+
+`goToNext(cursor, total?)` and `goToPrevious(cursor, total?)` take the cursors the API returned and do nothing when it's `null`. `goToLast(total?)` jumps to the end. Pass the `total` the first page reported, so later pages carry it in the URL and the API needn't count again.
+
+```tsx
+"use client";
+import { useCursorListParams } from "@timonwa/react-hooks/next";
+
+function EventsToolbar({ nextCursor, prevCursor, total }: PageInfo) {
+  const { params, actions, isDirty, isPending } = useCursorListParams({ filterKeys: ["status"] });
+  return (
+    <>
+      <select value={params.filters.status ?? "all"} onChange={(e) => actions.setFilter("status", e.target.value)}>
+        <option value="all">All</option>
+        <option value="live">Live</option>
+      </select>
+      {isDirty && <button onClick={actions.reset}>Clear</button>}
+      <button disabled={!prevCursor || isPending} onClick={() => actions.goToPrevious(prevCursor, total)}>Previous</button>
+      <button disabled={!nextCursor || isPending} onClick={() => actions.goToNext(nextCursor, total)}>Next</button>
+    </>
+  );
+}
+```
+
+### usePagedListParams
+
+```ts
+usePagedListParams(config?: { ...shared; toQuery?: PagedListQueryMapper }): {
+  params: PagedListParams;  // { page, limit, sortBy, sortOrder, search, filters }
+  actions: PagedListActions; // shared actions + setPage(page)
+  queryString: string;       // page & limit by default, or whatever toQuery returns
+  isDirty: boolean;
+  isPending: boolean;
+}
+```
+
+`setPage(page)` jumps to any page; page 1 leaves the URL. The query string sends `page`, `limit`, `search`, the filters, and `sortBy`/`sortOrder` only when a sort is set. For an API with its own names, pass `toQuery` — a stable, module-level function, since a new one each render rebuilds the query string.
+
+```tsx
+"use client";
+import { type PagedListQueryMapper, usePagedListParams } from "@timonwa/react-hooks/next";
+
+const toSkipTake: PagedListQueryMapper = (p) => ({
+  skip: (p.page - 1) * p.limit,
+  take: p.limit,
+  search: p.search,
+  ...p.filters,
+});
+
+function UsersTable() {
+  const { params, actions, queryString } = usePagedListParams({
+    defaultLimit: 20,
+    filterKeys: ["role"],
+    toQuery: toSkipTake,
+  });
+  const { data } = useQuery({ queryKey: ["users", queryString], queryFn: () => fetchUsers(queryString) });
+  return <Pagination page={params.page} totalPages={data?.totalPages ?? 1} onChange={actions.setPage} />;
+}
+```
+
+### usePanelParam
+
+```ts
+usePanelParam(key: string): {
+  value: string | null;              // what's open, or null
+  isOpen: boolean;
+  open: (value?: string) => void;    // default value: "1", for a panel that's only open or closed
+  close: () => void;
+  hrefFor: (value: string) => Route; // a real link that opens it, keeping the other params
+}
+```
+
+A drawer or dialog whose open state is a search param (`?edit=evt_1`, or `?import=1` for a panel with no id), so it survives refresh and sharing, and Back closes it. `open` pushes a history entry. `close` goes back to the entry before it, or, when the reader arrived on a shared link with the panel already open, replaces the URL without the param so Back still leaves the page. Switching what's open — the next row's details while the panel is already showing one — replaces the entry instead, so Back closes the panel rather than stepping through every row viewed. Use `hrefFor` for row links, so the panel opens from a real anchor that can also be opened in a new tab. Name panel keys so they don't clash with a list's `filterKeys`.
+
+**Accessibility.** The hook only owns the URL; the panel still needs the dialog behaviour. Render it with [`useOverlayDismiss`](#useoverlaydismiss) (focus moves in, Tab is trapped, Escape closes, focus returns), `role="dialog"`, `aria-modal="true"`, and an `aria-labelledby` pointing at its heading. Escape should call `close`, so it updates the URL like the close button does.
+
+```tsx
+const panel = usePanelParam("edit");
+
+<Link href={panel.hrefFor(event.id)}>Edit</Link>;
+<Drawer open={panel.isOpen} onClose={panel.close}>
+  {panel.value && <EditEventForm id={panel.value} />}
+</Drawer>;
+```
+
+### Server helpers
+
+```ts
+parseCursorListParams(searchParams: SearchParamsInput, config?): Promise<CursorListParams>
+parsePagedListParams(searchParams: SearchParamsInput, config?): Promise<PagedListParams>
+buildCursorListQueryString(params: CursorListParams): string
+buildPagedListQueryString(params: PagedListParams, toQuery?: PagedListQueryMapper): string
+getListPageRange(params: { page; limit; dir? }, result: { total; totalPages }): { page; from; to } | null
+```
+
+`@timonwa/react-hooks/next/server` has no `"use client"` banner, so a Server Component can call these. `parseCursorListParams` and `parsePagedListParams` take a page's `searchParams` prop (awaited for you) and read it exactly as the matching hook does on the client — pass the same `filterKeys` and defaults on both sides. The `…SearchParams` variants take a `URLSearchParams` instead. `getListPageRange` gives the numbers for a "11–20 of 41" line in either model, and is also exported from `/next` for client components.
+
+```tsx
+// app/events/page.tsx
+import { buildCursorListQueryString, parseCursorListParams } from "@timonwa/react-hooks/next/server";
+
+export default async function EventsPage({ searchParams }: PageProps<"/events">) {
+  const params = await parseCursorListParams(searchParams, { filterKeys: ["status"] });
+  const page = await fetchEvents(buildCursorListQueryString(params));
+  return <EventsTable page={page} />;
+}
+```
+
 ## SSR and server components
 
-Every hook is a client hook. The built output carries a `"use client"` banner, so in React Server Component frameworks you can import from this package inside any client component with no extra ceremony — and importing from a server component fails with the framework's clear boundary error rather than a runtime hooks crash. Hooks that read browser state (`useMediaQuery`, `usePrefersReducedMotion`, `useCookieConsent`, `useTheme`) return deterministic server snapshots (`false` / `null` / the default theme) so hydration never mismatches; the real values apply immediately after mount.
+Every hook is a client hook. The built output of the main entry and `/next` carries a `"use client"` banner, so in React Server Component frameworks you can import from this package inside any client component with no extra ceremony — and importing from a server component fails with the framework's clear boundary error rather than a runtime hooks crash. `/next/server` is the exception: it's plain functions with no banner, so Server Components can call them. Hooks that read browser state return deterministic server snapshots so hydration never mismatches, and the real values apply immediately after mount: `false` from `useMediaQuery`, `usePrefersReducedMotion`, `useCanShareNatively` and `useInView`, `null` from `useCookieConsent` and `useActiveSection`, the default theme from `useTheme`, and the fallback from `useStoredState`.
 
 ## Contributing
 

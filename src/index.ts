@@ -3,8 +3,11 @@ export {
   type CookieConsentAdapter,
   createVanillaCookieConsentAdapter,
   PageTitleProvider,
+  useBeforeUnload,
+  useCanShareNatively,
   useCookieConsent,
   usePageTitle,
+  useStoredState,
   useVisibilityChange,
 } from "./browser/index.js";
 export {
@@ -19,6 +22,7 @@ export {
 } from "./forms/index.js";
 export {
   useClickOutside,
+  useEscapeKey,
   useMountTransition,
   useOverlayDismiss,
 } from "./overlays/index.js";
@@ -32,4 +36,10 @@ export {
   usePrefersReducedMotion,
   useTheme,
 } from "./theming/index.js";
-export { useCountdown, useDebouncedValue } from "./timing/index.js";
+export { useCountdown, useDebouncedValue, usePollWhileVisible } from "./timing/index.js";
+export {
+  type InViewState,
+  type UseInViewOptions,
+  useActiveSection,
+  useInView,
+} from "./viewport/index.js";

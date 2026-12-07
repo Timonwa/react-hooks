@@ -44,3 +44,17 @@ export function stubImmediateRaf() {
   };
   window.cancelAnimationFrame = () => {};
 }
+
+// Node's experimental localStorage global shadows jsdom's — stub a real one so
+// the hooks exercise deterministic storage. Returns the stub for StorageEvents.
+export function stubStorage(name: "localStorage" | "sessionStorage" = "localStorage") {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, String(v)),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+  } as Storage;
+  Object.defineProperty(window, name, { configurable: true, value: storage });
+  return storage;
+}

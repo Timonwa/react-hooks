@@ -1,27 +1,12 @@
 import { act, render, renderHook } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { mockMatchMedia } from "../_test-helpers.js";
+import { mockMatchMedia, stubStorage } from "../_test-helpers.js";
 import { ThemeProvider, ThemeScript, useTheme } from "../index.js";
-
-// Node's experimental localStorage global shadows jsdom's — stub a real one so
-// the hooks exercise deterministic storage.
-function stubLocalStorage() {
-  const store = new Map<string, string>();
-  Object.defineProperty(window, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-      removeItem: (k: string) => void store.delete(k),
-      clear: () => store.clear(),
-    },
-  });
-}
 
 describe("ThemeProvider / useTheme", () => {
   beforeEach(() => {
-    stubLocalStorage();
+    stubStorage();
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
     document.documentElement.removeAttribute("data-theme");
@@ -147,7 +132,7 @@ describe("ThemeProvider / useTheme", () => {
 
 describe("ThemeScript", () => {
   beforeEach(() => {
-    stubLocalStorage();
+    stubStorage();
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
     document.documentElement.removeAttribute("data-theme");
