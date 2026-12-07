@@ -10,8 +10,10 @@ export function mockMatchMedia(initialMatches: boolean) {
       return matches;
     },
     media: query,
-    addEventListener: (_: string, cb: (e: { matches: boolean }) => void) => listeners.add(cb),
-    removeEventListener: (_: string, cb: (e: { matches: boolean }) => void) => listeners.delete(cb),
+    addEventListener: (_: string, cb: (e: { matches: boolean }) => void) =>
+      listeners.add(cb),
+    removeEventListener: (_: string, cb: (e: { matches: boolean }) => void) =>
+      listeners.delete(cb),
   }));
   return {
     listeners,

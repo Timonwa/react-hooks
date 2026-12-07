@@ -1,14 +1,21 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import type { TransitionEvent } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
-import { stubImmediateRaf } from "../_test-helpers.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockMatchMedia, stubImmediateRaf } from "../_test-helpers.js";
 import { useMountTransition } from "../index.js";
 
 const endEvent = (target: HTMLElement, currentTarget: HTMLElement) =>
   ({ target, currentTarget }) as unknown as TransitionEvent<HTMLElement>;
 
 describe("useMountTransition", () => {
-  beforeEach(() => stubImmediateRaf());
+  beforeEach(() => {
+    stubImmediateRaf();
+    mockMatchMedia(false);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("mounts on open, shows a frame later, and unmounts after the exit transition", () => {
     const { result, rerender } = renderHook(({ open }) => useMountTransition(open), {
@@ -65,5 +72,44 @@ describe("useMountTransition", () => {
     const el = document.createElement("div");
     act(() => result.current.handleTransitionEnd(endEvent(el, el)));
     expect(result.current.mounted).toBe(true);
+  });
+
+  it("unmounts at once on close when the user prefers reduced motion", () => {
+    mockMatchMedia(true);
+    const { result, rerender } = renderHook(({ open }) => useMountTransition(open), {
+      initialProps: { open: true },
+    });
+    rerender({ open: false });
+    expect(result.current.mounted).toBe(false);
+  });
+
+  it("unmounts after the timeout when no transitionend arrives", () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ open }) => useMountTransition(open, { exitTimeoutMs: 400 }),
+      { initialProps: { open: true } },
+    );
+    rerender({ open: false });
+    act(() => void vi.advanceTimersByTime(399));
+    expect(result.current.mounted).toBe(true);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(result.current.mounted).toBe(false);
+  });
+
+  it("waits while another of the element's transitions is still running", () => {
+    const { result, rerender } = renderHook(({ open }) => useMountTransition(open), {
+      initialProps: { open: true },
+    });
+    rerender({ open: false });
+    const panel = document.createElement("div");
+    let running = true;
+    panel.getAnimations = () =>
+      (running ? [{ playState: "running" }] : []) as unknown as Animation[];
+
+    act(() => result.current.handleTransitionEnd(endEvent(panel, panel)));
+    expect(result.current.mounted).toBe(true);
+    running = false;
+    act(() => result.current.handleTransitionEnd(endEvent(panel, panel)));
+    expect(result.current.mounted).toBe(false);
   });
 });

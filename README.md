@@ -39,12 +39,12 @@ function Search() {
 ### Theming
 
 ```ts
-ThemeProvider(props: { children; storageKey?; defaultTheme?; attribute? })
+ThemeProvider(props: { children; storageKey?; defaultTheme?; attribute?; nonce? })
 useTheme(): { theme; resolvedTheme; setTheme }
-ThemeScript(props: { storageKey?; defaultTheme?; attribute? })
+ThemeScript(props: { storageKey?; defaultTheme?; attribute?; nonce? })
 ```
 
-Light/dark/system theme management for any React app. The user's choice persists in `localStorage`, `"system"` follows the OS `prefers-color-scheme` live, and the resolved theme is written to `<html>` as either a `.dark` class or a `data-theme` attribute — your stylesheets key off whichever you pick. The provider inlines a tiny pre-hydration script that applies the stored theme before first paint, so SSR'd pages never flash the wrong theme.
+Light/dark/system theme management for any React app. The user's choice persists in `localStorage`, `"system"` follows the OS `prefers-color-scheme` live, and the resolved theme is written to `<html>` as either a `.dark` class or a `data-theme` attribute — your stylesheets key off whichever you pick. The provider inlines a tiny pre-hydration script that applies the stored theme before first paint, so SSR'd pages never flash the wrong theme. It also sets `color-scheme` on `<html>`, so native scrollbars, form controls and date pickers match the theme instead of staying light, and a choice made in another tab applies in this one.
 
 **`ThemeProvider` props**
 
@@ -53,6 +53,7 @@ Light/dark/system theme management for any React app. The user's choice persists
 | `storageKey` | `string` | `"theme"` | localStorage key the choice persists under |
 | `defaultTheme` | `"light" \| "dark" \| "system"` | `"system"` | Theme used before a stored choice exists |
 | `attribute` | `"class" \| "data-theme"` | `"class"` | Write a `.dark` class or a `data-theme="light" \| "dark"` attribute to `<html>` |
+| `nonce` | `string` | — | Your CSP nonce, so a strict Content-Security-Policy lets the inline pre-paint script run |
 
 **`useTheme()` returns**
 
@@ -107,7 +108,7 @@ function ThemeToggle() {
 useMediaQuery(query: string): boolean
 ```
 
-Whether a media query currently matches, updating live via `matchMedia` — for branching rendering or behaviour on a breakpoint (or any media feature) in JS, which CSS alone cannot do. SSR-safe: the server snapshot is `false`, so first paint matches hydration; the real value applies right after.
+Whether a media query currently matches, updating live via `matchMedia` — for branching rendering or behaviour on a breakpoint (or any media feature) in JS, which CSS alone cannot do. SSR-safe: the server snapshot is `false`, so first paint matches hydration; the real value applies right after. It also reads `false` rather than throwing where `matchMedia` doesn't exist, such as jsdom in your component tests.
 
 ```tsx
 const isDesktop = useMediaQuery("(min-width: 960px)");
@@ -142,11 +143,14 @@ element.scrollIntoView({ behavior: skipAnimation ? "auto" : "smooth" });
 useClickOutside(options: {
   refs: RefObject<HTMLElement | null> | RefObject<HTMLElement | null>[] | Record<string, RefObject<HTMLElement | null>>;
   onClickOutside: () => void;
-  enabled?: boolean; // default: true
+  enabled?: boolean;               // default: true
+  dismissOnFocusOutside?: boolean; // default: true
 }): void
 ```
 
-Fires `onClickOutside` when a pointer press (mouse, touch, or pen — one `pointerdown` listener covers all three) lands outside the given ref(s). Accepts a single ref, an array, or a record of refs — the callback fires only when the press is outside **all** of them, which is what you want for a menu plus the button that opens it.
+Fires `onClickOutside` when a pointer press (mouse, touch, or pen — one `pointerdown` listener covers all three) or keyboard focus lands outside the given ref(s). Accepts a single ref, an array, or a record of refs — the callback fires only when the press or focus is outside **all** of them, which is what you want for a menu plus the button that opens it. Nothing fires while none of the refs is attached yet.
+
+Dismissing when focus leaves means Tabbing out of a dropdown closes it, rather than leaving it open behind the keyboard user's focus — the WAI-ARIA expectation for non-modal popups. Turn it off with `dismissOnFocusOutside: false` for a popup that should stay open while focus is elsewhere. Pair it with [`useEscapeKey`](#useescapekey) for the Escape half of dismissal.
 
 **When to use it:** this is the dismissal mechanism for *non-modal* floating UI — dropdowns, popovers, tooltips, comboboxes, inline pickers — anything that floats over a page that stays interactive behind it. For *modal* surfaces (dialogs, drawers, bottom sheets), use [`useOverlayDismiss`](#useoverlaydismiss) instead and handle clicks on the backdrop itself.
 
@@ -190,14 +194,16 @@ useEscapeKey({
 ### useMountTransition
 
 ```ts
-useMountTransition(open: boolean): {
+useMountTransition(open: boolean, options?: { exitTimeoutMs?: number /* default: 1000 */ }): {
   mounted: boolean;   // whether to render the element at all
   shown: boolean;     // whether to apply the open-position classes
   handleTransitionEnd: (event: TransitionEvent<HTMLElement>) => void;
 }
 ```
 
-Drives an enter/exit CSS transition for a component that mounts and unmounts with `open`. Render while `mounted`, style off `shown`, and wire `handleTransitionEnd` to the transitioning element so it unmounts only after its exit transition finishes (transitions bubbling up from children are ignored).
+Drives an enter/exit CSS transition for a component that mounts and unmounts with `open`. Render while `mounted`, style off `shown`, and wire `handleTransitionEnd` to the transitioning element so it unmounts only after its exit transition finishes. Transitions bubbling up from children are ignored, and when several of the element's own properties transition on different durations, it waits for the last.
+
+The exit can't hang. When the user prefers reduced motion the element unmounts as soon as it closes, since a `motion-reduce:transition-none` element never fires `transitionend`. Otherwise `exitTimeoutMs` unmounts it if the event never arrives (no transition styled, or the element hidden mid-exit), so a closed overlay is never left mounted, invisible, over the page. Set `exitTimeoutMs` above your longest exit transition.
 
 **When to use it:** it's purely presentational, so it fits anything that appears and disappears — toasts, banners, inline expand/collapse, and both modal and non-modal overlays. It composes with the other two: `useMountTransition` handles the animation, [`useOverlayDismiss`](#useoverlaydismiss) or [`useClickOutside`](#useclickoutside) handles the dismissal, depending on whether the surface is modal.
 
@@ -269,7 +275,9 @@ useCountdown(durationSeconds: number): {
 }
 ```
 
-Ticks once per second from `durationSeconds` down to 0. Call `start()` to kick it off (or restart it); it begins idle. The classic use is a resend-code cooldown:
+Counts down once per second from `durationSeconds` to 0. Call `start()` to kick it off (or restart it); it begins idle. It's measured against the clock rather than by counting timer ticks — browsers slow timers in background tabs, so a tick count would still show "Resend in 0:30" long after the wait ended — and a tab coming back re-reads the clock at once.
+
+Don't put `formatted` inside an `aria-live` region: it would be announced every second. Announce the start and the end instead, and keep the button's own label up to date. The classic use is a resend-code cooldown:
 
 ```tsx
 const { formatted, isActive, start } = useCountdown(60);
@@ -384,18 +392,27 @@ useEffect(() => { if (isInView && hasMore) loadMore(); }, [isInView, hasMore, lo
 ```ts
 useFormErrorScroll<T extends HTMLElement = HTMLElement>(
   onError?: (firstMessage: string | undefined) => void,
-  scrollOptions?: UseScrollIntoViewOptions, // offset / block / behavior, as in useScrollIntoView
+  options?: UseScrollIntoViewOptions & { // offset / block / behavior, as in useScrollIntoView
+    focus?: boolean; // default: true — move focus to the error summary or first invalid field
+  },
 ): { ref: RefObject<T | null>; scrollIntoView: () => void; onInvalid: (errors: unknown) => void }
 ```
 
-Scrolls a form back into view and surfaces the first leaf error message when submit-time validation fails. Wire `ref` to the scrollable container (usually the form element itself) and pass `onInvalid` to your form library's invalid-submit callback — it matches the shape of react-hook-form's `handleSubmit(onValid, onInvalid)` second argument, but any nested errors object works. The optional `onError` callback receives the first nested error message — surface it in a top-of-form alert if you have one, otherwise rely on inline field errors becoming visible as the form scrolls. By default the form lands at the top (`block: "start"`); pass `scrollOptions` to land it elsewhere. In development builds the raw error tree is also logged, which helps diagnose errors on fields hidden by conditional UI.
+Scrolls a form back into view and surfaces the first leaf error message when submit-time validation fails. Wire `ref` to the scrollable container (usually the form element itself) and pass `onInvalid` to your form library's invalid-submit callback — it matches the shape of react-hook-form's `handleSubmit(onValid, onInvalid)` second argument, but any nested errors object works. The optional `onError` callback receives the first nested error message — surface it in a top-of-form alert if you have one, otherwise rely on inline field errors becoming visible as the form scrolls. By default the form lands at the top (`block: "start"`); pass scroll options to land it elsewhere. In development builds the raw error tree is also logged, which helps diagnose errors on fields hidden by conditional UI.
+
+**Focus follows the scroll.** Scrolling alone tells keyboard and screen-reader users nothing, so after the scroll, focus moves to the form's error summary — any element marked `data-error-summary`, made focusable for you — or, without one, to the first field with `aria-invalid="true"` (WCAG 3.3.1 and 2.4.3). For that to work, set `aria-invalid` on invalid fields and link each to its message with `aria-describedby`. Pass `focus: false` when your form library already focuses the first invalid field and you don't use a summary.
 
 ```tsx
-// With a top-of-form alert
+// With a top-of-form alert, which takes focus
 const { ref, onInvalid } = useFormErrorScroll<HTMLFormElement>(
   (firstMessage) => setFormError(firstMessage ?? "Please fill in all required fields."),
 );
-return <form ref={ref} onSubmit={handleSubmit(onValid, onInvalid)}>…</form>;
+return (
+  <form ref={ref} onSubmit={handleSubmit(onValid, onInvalid)}>
+    {formError && <div role="alert" data-error-summary>{formError}</div>}
+    …
+  </form>
+);
 
 // Without one — just scroll so the inline field errors come into view
 const { ref, onInvalid } = useFormErrorScroll<HTMLFormElement>();
@@ -412,7 +429,9 @@ useScrollIntoView<T extends HTMLElement = HTMLElement>(options?: {
 }): { ref: RefObject<T | null>; scrollIntoView: () => void }
 ```
 
-Returns a ref and a function that scrolls the ref'd element into view on demand. `block` decides where it lands: `"start"` (the default) brings it to the top — the form-error case — `"center"` suits highlighting an item mid-list, and `"nearest"` scrolls the minimum distance. The scroll is deferred one animation frame so content rendered in the same update (like an error alert) exists before the browser measures, and `"smooth"` is downgraded to an instant jump when the user prefers reduced motion (WCAG 2.3.3).
+Returns a ref and a function that scrolls the ref'd element into view on demand. `block` decides where it lands: `"start"` (the default) brings it to the top — the form-error case — `"center"` suits highlighting an item mid-list, and `"nearest"` scrolls the minimum distance. The scroll is deferred one animation frame so content rendered in the same update (like an error alert) exists before the browser measures, and `"smooth"` is downgraded to an instant jump when the user prefers reduced motion (WCAG 2.3.3). `offset` is applied as `scroll-margin` only for the call, then the element's own value is put back.
+
+Scrolling doesn't move focus. When you scroll to something the user needs to act on or read, move focus there too (give a non-interactive target `tabIndex={-1}`), or keyboard and screen-reader users stay where they were.
 
 ```tsx
 const { ref, scrollIntoView } = useScrollIntoView<HTMLFormElement>();

@@ -10,6 +10,7 @@ describe("ThemeProvider / useTheme", () => {
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
     document.documentElement.removeAttribute("data-theme");
+    document.documentElement.style.colorScheme = "";
     mockMatchMedia(false);
   });
 
@@ -27,15 +28,19 @@ describe("ThemeProvider / useTheme", () => {
 
   it("honours a custom storageKey", () => {
     const { result } = renderHook(() => useTheme(), {
-      wrapper: ({ children }) => <ThemeProvider storageKey="colour-mode">{children}</ThemeProvider>,
+      wrapper: ({ children }) => (
+        <ThemeProvider storageKey="colour-mode">{children}</ThemeProvider>
+      ),
     });
     act(() => result.current.setTheme("dark"));
     expect(window.localStorage.getItem("colour-mode")).toBe("dark");
   });
 
-  it("writes a data-theme attribute when attribute=\"data-theme\"", () => {
+  it('writes a data-theme attribute when attribute="data-theme"', () => {
     const { result } = renderHook(() => useTheme(), {
-      wrapper: ({ children }) => <ThemeProvider attribute="data-theme">{children}</ThemeProvider>,
+      wrapper: ({ children }) => (
+        <ThemeProvider attribute="data-theme">{children}</ThemeProvider>
+      ),
     });
     act(() => result.current.setTheme("dark"));
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
@@ -82,7 +87,9 @@ describe("ThemeProvider / useTheme", () => {
 
   it("uses defaultTheme when no choice is stored", () => {
     const { result } = renderHook(() => useTheme(), {
-      wrapper: ({ children }) => <ThemeProvider defaultTheme="dark">{children}</ThemeProvider>,
+      wrapper: ({ children }) => (
+        <ThemeProvider defaultTheme="dark">{children}</ThemeProvider>
+      ),
     });
     expect(result.current.theme).toBe("dark");
     expect(result.current.resolvedTheme).toBe("dark");
@@ -128,6 +135,29 @@ describe("ThemeProvider / useTheme", () => {
     expect(result.current.theme).toBe("system");
     expect(result.current.resolvedTheme).toBe("light");
   });
+
+  it("sets color-scheme on <html> so native controls match", () => {
+    window.localStorage.setItem("theme", "dark");
+    const { result } = renderHook(() => useTheme(), { wrapper: ThemeProvider });
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    act(() => result.current.setTheme("light"));
+    expect(document.documentElement.style.colorScheme).toBe("light");
+  });
+
+  it("applies a choice made in another tab", () => {
+    const { result } = renderHook(() => useTheme(), { wrapper: ThemeProvider });
+    window.localStorage.setItem("theme", "dark");
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "theme" })));
+    expect(result.current.theme).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("keeps the same context value across provider re-renders", () => {
+    const { result, rerender } = renderHook(() => useTheme(), { wrapper: ThemeProvider });
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
+  });
 });
 
 describe("ThemeScript", () => {
@@ -136,6 +166,7 @@ describe("ThemeScript", () => {
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
     document.documentElement.removeAttribute("data-theme");
+    document.documentElement.style.colorScheme = "";
     mockMatchMedia(false);
   });
 
@@ -159,13 +190,13 @@ describe("ThemeScript", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
-  it("resolves the default \"system\" from the OS preference", () => {
+  it('resolves the default "system" from the OS preference', () => {
     mockMatchMedia(true); // OS prefers dark
     runThemeScript(<ThemeScript />);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
-  it("writes a data-theme attribute when attribute=\"data-theme\"", () => {
+  it('writes a data-theme attribute when attribute="data-theme"', () => {
     window.localStorage.setItem("theme", "dark");
     runThemeScript(<ThemeScript attribute="data-theme" />);
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
@@ -183,5 +214,16 @@ describe("ThemeScript", () => {
     });
     expect(() => runThemeScript(<ThemeScript defaultTheme="dark" />)).not.toThrow();
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("sets color-scheme before hydration", () => {
+    window.localStorage.setItem("theme", "dark");
+    runThemeScript(<ThemeScript />);
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+  });
+
+  it("passes the CSP nonce to the inline script", () => {
+    const { container } = render(<ThemeScript nonce="abc123" />);
+    expect(container.querySelector("script")?.getAttribute("nonce")).toBe("abc123");
   });
 });

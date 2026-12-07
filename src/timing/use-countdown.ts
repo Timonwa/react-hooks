@@ -1,6 +1,13 @@
 /**
- * @description Ticks once per second from `durationSeconds` down to 0. Call
+ * @description Counts down from `durationSeconds` to 0, once per second. Call
  * `start()` to (re)kick the countdown.
+ *
+ * Measured against the clock, not by counting ticks: browsers slow timers in
+ * background tabs, so a tick count would show "Resend in 0:30" long after the
+ * wait ended. Coming back to the tab re-reads the clock at once.
+ *
+ * Don't put `formatted` in an `aria-live` region — it would be announced every
+ * second. Announce the start and the end instead.
  *
  * @param durationSeconds - How long the countdown runs for each `start()` call
  * @returns `{ remaining, formatted, isActive, start }` — remaining seconds, "M:SS" string, active flag, and start function
@@ -17,29 +24,32 @@
 import { useCallback, useEffect, useState } from "react";
 
 export function useCountdown(durationSeconds: number) {
-  const [remaining, setRemaining] = useState(0);
-
-  const isActive = remaining > 0;
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   const start = useCallback(() => {
-    setRemaining(durationSeconds);
+    const startedAt = Date.now();
+    setNow(startedAt);
+    setEndsAt(startedAt + durationSeconds * 1000);
   }, [durationSeconds]);
 
+  const remaining = endsAt === null ? 0 : Math.max(0, Math.ceil((endsAt - now) / 1000));
+  const isActive = remaining > 0;
+
   useEffect(() => {
-    if (remaining <= 0) return;
-
-    const timer = setInterval(() => {
-      setRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [remaining]);
+    if (endsAt === null || !isActive) return;
+    // Each tick reads the clock, so a late or skipped tick can't make it drift.
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    // A tab coming back re-reads the clock now, not when a throttled timer fires.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setNow(Date.now());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [endsAt, isActive]);
 
   const minutes = Math.floor(remaining / 60);
   const seconds = remaining % 60;

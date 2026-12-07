@@ -66,9 +66,13 @@ describe("useFormErrorScroll", () => {
       useFormErrorScroll(undefined, { block: "center", offset: 40 }),
     );
     const form = attachForm(result.current.ref);
+    let marginAtScroll = "";
+    vi.mocked(form.scrollIntoView).mockImplementation(() => {
+      marginAtScroll = form.style.scrollMargin;
+    });
 
     act(() => result.current.onInvalid({}));
-    expect(form.style.scrollMargin).toBe("40px");
+    expect(marginAtScroll).toBe("40px");
     expect(form.scrollIntoView).toHaveBeenCalledWith({
       behavior: "smooth",
       block: "center",
@@ -88,5 +92,57 @@ describe("useFormErrorScroll", () => {
     // Vitest runs with NODE_ENV !== "production", so the dev branch is live.
     expect(errorSpy).toHaveBeenCalledWith("Form validation errors:", errors);
     errorSpy.mockRestore();
+  });
+
+  it("focuses the error summary when the form has one", () => {
+    stubImmediateRaf();
+    mockMatchMedia(false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderHook(() => useFormErrorScroll());
+    const form = attachForm(result.current.ref);
+    const summary = document.createElement("div");
+    summary.setAttribute("data-error-summary", "");
+    const field = document.createElement("input");
+    field.setAttribute("aria-invalid", "true");
+    form.append(summary, field);
+    document.body.append(form);
+
+    act(() => result.current.onInvalid({ name: { message: "Required" } }));
+    expect(document.activeElement).toBe(summary);
+    expect(summary.getAttribute("tabindex")).toBe("-1");
+    form.remove();
+  });
+
+  it("focuses the first invalid field without a summary", () => {
+    stubImmediateRaf();
+    mockMatchMedia(false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderHook(() => useFormErrorScroll());
+    const form = attachForm(result.current.ref);
+    const valid = document.createElement("input");
+    const invalid = document.createElement("input");
+    invalid.setAttribute("aria-invalid", "true");
+    form.append(valid, invalid);
+    document.body.append(form);
+
+    act(() => result.current.onInvalid({ name: { message: "Required" } }));
+    expect(document.activeElement).toBe(invalid);
+    form.remove();
+  });
+
+  it("leaves focus alone with focus: false", () => {
+    stubImmediateRaf();
+    mockMatchMedia(false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderHook(() => useFormErrorScroll(undefined, { focus: false }));
+    const form = attachForm(result.current.ref);
+    const invalid = document.createElement("input");
+    invalid.setAttribute("aria-invalid", "true");
+    form.append(invalid);
+    document.body.append(form);
+
+    act(() => result.current.onInvalid({ name: { message: "Required" } }));
+    expect(document.activeElement).not.toBe(invalid);
+    form.remove();
   });
 });

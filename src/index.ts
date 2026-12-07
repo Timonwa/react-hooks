@@ -16,6 +16,7 @@ export {
   useObjectUrlMap,
 } from "./files/index.js";
 export {
+  type UseFormErrorScrollOptions,
   type UseScrollIntoViewOptions,
   useFormErrorScroll,
   useScrollIntoView,

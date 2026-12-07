@@ -56,4 +56,13 @@ describe("useMediaQuery", () => {
     unmount();
     expect(media.listeners.size).toBe(0);
   });
+
+  it("reads false instead of throwing where matchMedia doesn't exist", () => {
+    const original = window.matchMedia;
+    // @ts-expect-error -- simulating jsdom, which has no matchMedia
+    window.matchMedia = undefined;
+    const { result } = renderHook(() => useMediaQuery("(min-width: 960px)"));
+    expect(result.current).toBe(false);
+    window.matchMedia = original;
+  });
 });

@@ -28,47 +28,39 @@ export function useObjectUrlMap<T>(
   getFile: (item: T) => Blob,
 ): Record<string, string> {
   const [urlMap, setUrlMap] = useState<Record<string, string>>({});
-  const trackedRef = useRef<Set<string>>(new Set());
-  // Mirrors urlMap for the unmount cleanup: a setState updater never runs on an
-  // unmounted component, so revoking inside one silently leaks every URL.
+  // The live id → URL map. Kept in a ref and reconciled in the effect itself,
+  // so creating and revoking URLs never happens inside a state updater.
   const urlsRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
+    const current = urlsRef.current;
     const activeIds = new Set(items.map(getId));
+    const next: Record<string, string> = {};
+    let changed = false;
 
-    // Create URLs for items we haven't seen yet.
-    const additions: Record<string, string> = {};
     for (const item of items) {
       const id = getId(item);
-      if (!trackedRef.current.has(id)) {
-        additions[id] = URL.createObjectURL(getFile(item));
-        trackedRef.current.add(id);
+      const existing = current[id];
+      if (existing) {
+        next[id] = existing;
+      } else {
+        next[id] = URL.createObjectURL(getFile(item));
+        changed = true;
       }
     }
-
-    // Mark URLs for items that have left the list.
-    const removedIds: string[] = [];
-    for (const id of trackedRef.current) {
+    for (const [id, url] of Object.entries(current)) {
       if (!activeIds.has(id)) {
-        removedIds.push(id);
-        trackedRef.current.delete(id);
+        URL.revokeObjectURL(url);
+        changed = true;
       }
     }
 
-    if (Object.keys(additions).length === 0 && removedIds.length === 0) return;
-
-    setUrlMap((prev) => {
-      const next = { ...prev, ...additions };
-      for (const id of removedIds) {
-        if (next[id]) URL.revokeObjectURL(next[id]);
-        delete next[id];
-      }
-      urlsRef.current = next;
-      return next;
-    });
+    urlsRef.current = next;
+    if (changed) setUrlMap(next);
   }, [items, getId, getFile]);
 
-  // Revoke everything on unmount — from the ref, never a setState updater.
+  // Revoke everything on unmount. Clearing the ref lets a remount (Strict Mode
+  // runs one in development) create fresh URLs rather than reuse revoked ones.
   useEffect(() => {
     return () => {
       for (const url of Object.values(urlsRef.current)) URL.revokeObjectURL(url);
