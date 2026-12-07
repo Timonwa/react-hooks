@@ -6,7 +6,7 @@ Bug reports, fixes and new hooks are all welcome. For anything bigger than a sma
 
 You need Node and pnpm:
 
-- **Node:** the version in `.nvmrc` (26). The development tools need Node 24.11 or later, and `pnpm install` fails on an older one, because `pnpm-workspace.yaml` sets `engineStrict`. The published package itself still supports Node 20 and later.
+- **Node:** the version in `.nvmrc` (26). The development tools need Node 24.11 or later, and `pnpm install` fails on an older one, because `pnpm-workspace.yaml` sets `engineStrict`. The published package itself supports Node 24 and later.
 - **pnpm:** version 11, the major the repo pins in `packageManager`. Install it with `npm install -g pnpm@11`.
 
 Install the dependencies:

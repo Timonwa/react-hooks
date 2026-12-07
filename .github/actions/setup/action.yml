@@ -10,6 +10,10 @@ inputs:
     description: Restore and save the pnpm store cache. Turn it off in a job that publishes.
     required: false
     default: "true"
+  node-version:
+    description: Overrides .nvmrc; only the job that tests the oldest supported Node sets it.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -20,6 +24,8 @@ runs:
 
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
+        # setup-node prefers node-version when it is non-empty, so .nvmrc stays the default.
+        node-version: ${{ inputs.node-version }}
         node-version-file: .nvmrc
         # A cache any workflow run can write must not feed the job holding the
         # publishing credential, or a poisoned store ships in the package.

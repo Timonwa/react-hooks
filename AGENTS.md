@@ -23,7 +23,7 @@ pnpm changeset        # record a release note for a change consumers will notice
 
 - Run `pnpm verify` before committing. The pre-commit hook only runs Biome on staged `.ts`, `.tsx` and `.json` files and Prettier on staged `.md` files.
 - Tests run shuffled, and each run prints its seed. Repeat a failing order with `pnpm vitest run --sequence.seed=<seed>`.
-- The published package supports Node 20 and later (`engines` in `package.json`); only the dev toolchain needs Node 24.11 or later.
+- The published package supports Node 24 and later (`engines` in `package.json`), and CI tests it on Node 24 as well as 26; only the dev toolchain needs Node 24.11 or later.
 
 ## Structure
 

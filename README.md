@@ -9,6 +9,7 @@ These are the hooks I reuse across my own projects, collected in one place. I bu
 
 ## Requirements
 
+- Node 24 or later.
 - React 18 or 19.
 - For the `/next` and `/next/server` entries only: Next.js 15.1 or later, with the App Router. `next` is an optional peer dependency, so a project that doesn't use those entries doesn't need it.
 
