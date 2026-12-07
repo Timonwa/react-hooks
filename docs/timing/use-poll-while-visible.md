@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Runs a callback on an interval, only while the tab is visible.
+
 ```ts
 usePollWhileVisible(
   onTick: () => unknown,

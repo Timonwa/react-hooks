@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Object URL for a single Blob/File, revoked on cleanup.
+
 ```ts
 useObjectUrl(blob: Blob | null): string | null
 ```

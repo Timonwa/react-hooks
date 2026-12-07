@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Clipboard write plus the transient "Copied" state.
+
 ```ts
 useCopyFeedback(feedbackMs?: number): { // feedbackMs default: 2000
   copy: (text: string, key?: string) => Promise<boolean>;

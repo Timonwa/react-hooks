@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Object URLs for a dynamic list, created and revoked as items come and go.
+
 ```ts
 useObjectUrlMap<T>(
   items: T[],

@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Live media-query matching, SSR-safe.
+
 ```ts
 useMediaQuery(query: string): boolean
 ```

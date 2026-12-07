@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Ticks from N seconds down to 0, with an `M:SS` label.
+
 ```ts
 useCountdown(durationSeconds: number): {
   remaining: number;   // seconds left, 0 when idle

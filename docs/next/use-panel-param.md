@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+A drawer or dialog whose open state is a search param.
+
 ```ts
 usePanelParam(key: string): {
   value: string | null;              // what's open, or null

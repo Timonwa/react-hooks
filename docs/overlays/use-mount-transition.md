@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Enter/exit CSS transitions for anything that mounts and unmounts.
+
 ```ts
 useMountTransition(open: boolean, options?: { exitTimeoutMs?: number /* default: 1000 */ }): {
   mounted: boolean;   // whether to render the element at all

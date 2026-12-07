@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+`useState` persisted to localStorage or sessionStorage, hydration-safe and synced across tabs.
+
 ```ts
 useStoredState<T>(
   key: string,

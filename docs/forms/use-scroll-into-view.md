@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Scrolls an element into view smoothly, with its position, behaviour and offset configurable.
+
 ```ts
 useScrollIntoView<T extends HTMLElement = HTMLElement>(options?: {
   offset?: number;              // default: 24 — breathing room, applied as scroll-margin

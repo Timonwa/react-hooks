@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+The user's reduced-motion preference, live.
+
 ```ts
 usePrefersReducedMotion(): boolean
 ```

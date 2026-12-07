@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Escape-to-close for non-modal floating UI — the keyboard half of `useClickOutside`.
+
 ```ts
 useEscapeKey(options: {
   onEscape: () => void;

@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Whether an element is on screen, and whether it has been scrolled past.
+
 ```ts
 useInView<T extends Element = Element>(options?: {
   rootMargin?: string;           // default: "0px"

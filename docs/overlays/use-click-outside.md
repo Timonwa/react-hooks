@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Dismissal for non-modal floating UI (dropdowns, popovers, tooltips).
+
 ```ts
 useClickOutside(options: {
   refs: RefObject<HTMLElement | null> | RefObject<HTMLElement | null>[] | Record<string, RefObject<HTMLElement | null>>;

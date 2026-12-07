@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Reactive cookie-consent state for any consent platform, via adapters.
+
 ```ts
 useCookieConsent<C extends string>(
   categories: readonly C[],

@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+The modal shell — Escape, scroll lock, and focus handling for dialogs, drawers, sheets, palettes.
+
 ```ts
 useOverlayDismiss(options: {
   open: boolean;

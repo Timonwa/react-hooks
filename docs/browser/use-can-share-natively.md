@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Whether to offer the device's own share sheet.
+
 ```ts
 useCanShareNatively(data?: ShareData): boolean
 ```

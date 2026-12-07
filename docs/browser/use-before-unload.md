@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Asks the browser to confirm before the page is reloaded or closed.
+
 ```ts
 useBeforeUnload(enabled: boolean): void
 ```

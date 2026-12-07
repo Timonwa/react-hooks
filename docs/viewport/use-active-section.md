@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+The id of the section being read, for a table of contents or in-page nav.
+
 ```ts
 useActiveSection(
   ids: readonly string[],      // section element ids, in page order

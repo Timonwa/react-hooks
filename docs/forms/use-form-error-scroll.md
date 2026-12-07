@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+On invalid submit, scrolls the form into view and moves focus to the error summary or first invalid field.
+
 ```ts
 useFormErrorScroll<T extends HTMLElement = HTMLElement>(
   onError?: (firstMessage: string | undefined) => void,

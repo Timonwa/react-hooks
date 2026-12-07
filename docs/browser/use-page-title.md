@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Page-declared titles rendered by a shared header (the Linear/Notion pattern).
+
 ```ts
 PageTitleProvider(props: { children: ReactNode })
 usePageTitle(title?: string): { title: string | null; setTitle: (title: string | null) => void }

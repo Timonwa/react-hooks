@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Light/dark/system theme with persistence and no flash of the wrong theme.
+
 ```ts
 ThemeProvider(props: { children; storageKey?; defaultTheme?; attribute?; nonce? })
 useTheme(): { theme; resolvedTheme; setTheme }

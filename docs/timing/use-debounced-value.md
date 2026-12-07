@@ -2,6 +2,8 @@
 
 [← All hooks](../README.md)
 
+Debounced copy of a fast-changing value.
+
 ```ts
 useDebouncedValue<T>(value: T, delay?: number): T // delay default: 300ms
 ```
