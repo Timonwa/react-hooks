@@ -5,12 +5,13 @@
  * `useOverlayDismiss` and don't need this. With several layers open, only the
  * one enabled last responds, so Escape peels them off one at a time.
  *
- * @param options.onEscape - Fires on Escape; return focus to the trigger here
+ * @param options.onEscape - Fires on Escape
  * @param options.enabled - Whether this layer is open (default: true)
  *
  * @example
  * useClickOutside({ refs: [menuRef, buttonRef], enabled: isOpen, onClickOutside: close });
- * useEscapeKey({ enabled: isOpen, onEscape: () => { close(); buttonRef.current?.focus(); } });
+ * useEscapeKey({ enabled: isOpen, onEscape: close });
+ * useReturnFocus(isOpen, { containerRef: menuRef });
  */
 
 "use client";

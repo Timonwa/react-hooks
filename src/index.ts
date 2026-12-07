@@ -6,6 +6,7 @@ export {
   useBeforeUnload,
   useCanShareNatively,
   useCookieConsent,
+  useIsClient,
   usePageTitle,
   useStoredState,
   useVisibilityChange,
@@ -26,6 +27,7 @@ export {
   useEscapeKey,
   useMountTransition,
   useOverlayDismiss,
+  useReturnFocus,
 } from "./overlays/index.js";
 export {
   type ResolvedThemeType,
@@ -37,7 +39,12 @@ export {
   usePrefersReducedMotion,
   useTheme,
 } from "./theming/index.js";
-export { useCountdown, useDebouncedValue, usePollWhileVisible } from "./timing/index.js";
+export {
+  useCountdown,
+  useDebouncedValue,
+  usePollWhileVisible,
+  useTimeout,
+} from "./timing/index.js";
 export {
   type InViewState,
   type UseInViewOptions,

@@ -24,6 +24,7 @@ Hooks for dismissing and animating overlays:
 | [`useEscapeKey`](overlays/use-escape-key.md) | Escape-to-close for non-modal floating UI — the keyboard half of `useClickOutside` |
 | [`useMountTransition`](overlays/use-mount-transition.md) | Enter/exit CSS transitions for anything that mounts and unmounts |
 | [`useOverlayDismiss`](overlays/use-overlay-dismiss.md) | The modal shell — Escape, scroll lock, and focus handling for dialogs, drawers, sheets, palettes |
+| [`useReturnFocus`](overlays/use-return-focus.md) | Puts focus back on whatever opened a popup when it closes |
 
 ## Timing
 
@@ -34,6 +35,7 @@ Hooks that run on a clock:
 | [`useCountdown`](timing/use-countdown.md) | Ticks from N seconds down to 0, with an `M:SS` label |
 | [`useDebouncedValue`](timing/use-debounced-value.md) | Debounced copy of a fast-changing value |
 | [`usePollWhileVisible`](timing/use-poll-while-visible.md) | Runs a callback on an interval, only while the tab is visible |
+| [`useTimeout`](timing/use-timeout.md) | Runs a callback once after a delay, with `null` to hold it off |
 
 ## Viewport
 
@@ -72,6 +74,7 @@ Hooks for the page, the tab and stored state:
 | [`useBeforeUnload`](browser/use-before-unload.md) | Asks the browser to confirm before the page is reloaded or closed |
 | [`useCanShareNatively`](browser/use-can-share-natively.md) | Whether to offer the device's own share sheet |
 | [`useCookieConsent`](browser/use-cookie-consent.md) | Reactive cookie-consent state for any consent platform, via adapters |
+| [`useIsClient`](browser/use-is-client.md) | Whether the component is rendering in the browser yet, without a hydration mismatch |
 | [`usePageTitle`](browser/use-page-title.md) | Page-declared titles rendered by a shared header (the Linear/Notion pattern) |
 | [`useStoredState`](browser/use-stored-state.md) | `useState` persisted to localStorage or sessionStorage, hydration-safe and synced across tabs |
 | [`useVisibilityChange`](browser/use-visibility-change.md) | Callbacks when the tab is hidden or becomes visible again |
