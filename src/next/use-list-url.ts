@@ -18,52 +18,49 @@ import {
 } from "react";
 import {
   FILTER_VALUE_SEPARATOR,
+  type ListParamDefaults,
+  type ListParamOptions,
   type ListSortOrder,
   NO_FILTER_VALUE,
-  type ResolvedListParamConfig,
 } from "./list-params.js";
 
-export type HistoryMode = "push" | "replace";
+export type ListHistoryMode = "push" | "replace";
 
-export type ListUrlOptions = {
+export type ListUrlOptions<TFilterKey extends string = string> = Pick<
+  ListParamOptions<TFilterKey>,
+  "noFilterValue" | "filterDefaults"
+> & {
   /** `push` (default) lets Back undo a filter, sort or page; live search always replaces. */
-  historyMode?: HistoryMode;
-  /** Override only where a real filter value is the word "all". */
-  noFilterValue?: string;
-  /**
-   * A filter's own default where it isn't "no filter" (a list that opens on
-   * `live`). That value stays out of the URL, so "all" is written and can be chosen.
-   */
-  filterDefaults?: Readonly<Record<string, string>>;
+  historyMode?: ListHistoryMode;
   /** A transition shared with the rest of the page, so every part shows the same wait. */
   transition?: readonly [boolean, TransitionStartFunction];
 };
 
-export type CommonListActions = {
+export type CommonListActions<TFilterKey extends string = string> = {
   setLimit(limit: number): void;
   setSort(sortBy: string, sortOrder: ListSortOrder): void;
   /** Live search: replaces the history entry so typing never floods it. */
   setSearch(value: string): void;
   /** Submitted search: one history entry the user can back out of. */
   submitSearch(value: string): void;
-  setFilter(key: string, value: string): void;
+  setFilter(key: TFilterKey, value: string): void;
   /** Several filters as one change (a date range's two ends), so Back undoes them together. */
-  setFilters(values: Readonly<Record<string, string>>): void;
+  setFilters(values: Readonly<Partial<Record<TFilterKey, string>>>): void;
   /** A multi-choice filter's values (`?status=active,paused`); an empty list means "all". */
-  setFilterValues(key: string, values: readonly string[]): void;
-  /** Clears the search and every filter in one step, keeping the sort and page size. */
+  setFilterValues(key: TFilterKey, values: readonly string[]): void;
+  /** Clears the search and returns every filter to its default, keeping the sort and page size. */
   clearFilters(): void;
   /** Clears what this list owns; other params in the URL stay. */
   reset(): void;
 };
 
 /** How the list maps filter choices to the URL, for controls built on top of it. */
-export type ListFilterSettings = {
+export type ListFilterSettings<TFilterKey extends string = string> = {
   noFilterValue: string;
-  filterDefaults: Readonly<Record<string, string>>;
+  filterDefaults: Readonly<Partial<Record<TFilterKey, string>>>;
 };
 
-type Updates = Record<string, string | number>;
+type ListUrlUpdates = Record<string, string | number>;
 
 export function useListUrl({
   options,
@@ -73,11 +70,11 @@ export function useListUrl({
   firstPage,
 }: {
   options: ListUrlOptions;
-  defaults: ResolvedListParamConfig;
+  defaults: ListParamDefaults;
   reservedKeys: readonly string[];
   filterKeys: readonly string[];
   /** The params that mean "page 1" in this model, cleared on any change to the list. */
-  firstPage: Updates;
+  firstPage: ListUrlUpdates;
 }) {
   const {
     historyMode = "push",
@@ -103,7 +100,7 @@ export function useListUrl({
   }, [searchParamsString]);
 
   const navigate = useCallback(
-    (query: string, mode: HistoryMode) => {
+    (query: string, mode: ListHistoryMode) => {
       pendingRef.current = { base: searchParamsString, query };
       // A transition, so the route's Server Components refetch and isPending can
       // drive a loading state. The cast is typedRoutes' documented escape hatch.
@@ -117,7 +114,7 @@ export function useListUrl({
   );
 
   const update = useCallback(
-    (updates: Updates, mode: HistoryMode = historyMode) => {
+    (updates: ListUrlUpdates, mode: ListHistoryMode = historyMode) => {
       // Two updates in one tick (set limit, then jump to page 1) would both build
       // on the same captured params and the second would drop the first; the
       // pending query carries forward until the URL catches up.
@@ -125,17 +122,22 @@ export function useListUrl({
         pendingRef.current?.base === searchParamsString
           ? pendingRef.current.query
           : searchParamsString;
-      const next = new URLSearchParams(base);
+      const nextSearchParams = new URLSearchParams(base);
       for (const [key, value] of Object.entries(updates)) {
-        if (value === "" || value === 0) next.delete(key);
-        else next.set(key, String(value));
+        if (value === "" || value === 0) nextSearchParams.delete(key);
+        else nextSearchParams.set(key, String(value));
       }
       // Defaults stay out of the URL so it reads clean.
-      if (next.get("page") === "1") next.delete("page");
-      if (next.get("limit") === String(defaultLimit)) next.delete("limit");
-      if (next.get("sortBy") === defaultSortBy) next.delete("sortBy");
-      if (next.get("sortOrder") === defaultSortOrder) next.delete("sortOrder");
-      navigate(next.toString(), mode);
+      if (nextSearchParams.get("page") === "1") nextSearchParams.delete("page");
+      if (nextSearchParams.get("limit") === String(defaultLimit)) {
+        nextSearchParams.delete("limit");
+      }
+      if (nextSearchParams.get("sortBy") === defaultSortBy)
+        nextSearchParams.delete("sortBy");
+      if (nextSearchParams.get("sortOrder") === defaultSortOrder) {
+        nextSearchParams.delete("sortOrder");
+      }
+      navigate(nextSearchParams.toString(), mode);
     },
     [
       searchParamsString,
@@ -154,27 +156,31 @@ export function useListUrl({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the *Key strings stand in for their objects.
   const commonActions: CommonListActions = useMemo(() => {
-    const toUrlValue = (key: string, value: string) =>
+    // A filter's default stays out of the URL, so the no-filter value is written instead.
+    const getUrlFilterValue = (key: string, value: string) =>
       value === (filterDefaults?.[key] ?? noFilterValue) ? "" : value;
     return {
       setLimit: (limit) => update({ limit, ...firstPage }),
       setSort: (sortBy, sortOrder) => update({ sortBy, sortOrder, ...firstPage }),
       setSearch: (value) => update({ search: value, ...firstPage }, "replace"),
       submitSearch: (value) => update({ search: value, ...firstPage }),
-      setFilter: (key, value) => update({ [key]: toUrlValue(key, value), ...firstPage }),
+      setFilter: (key, value) =>
+        update({ [key]: getUrlFilterValue(key, value), ...firstPage }),
       setFilters: (values) =>
         update({
           ...Object.fromEntries(
-            Object.entries(values).map(([key, value]) => [key, toUrlValue(key, value)]),
+            Object.entries(values).map(([key, value]) => [
+              key,
+              getUrlFilterValue(key, value ?? ""),
+            ]),
           ),
           ...firstPage,
         }),
       // Deduplicated, so a double click can't write `active,active`.
-      setFilterValues: (key, values) =>
-        update({
-          [key]: [...new Set(values.filter(Boolean))].join(FILTER_VALUE_SEPARATOR),
-          ...firstPage,
-        }),
+      setFilterValues: (key, values) => {
+        const joined = [...new Set(values.filter(Boolean))].join(FILTER_VALUE_SEPARATOR);
+        update({ [key]: getUrlFilterValue(key, joined || noFilterValue), ...firstPage });
+      },
       clearFilters: () =>
         update({
           search: "",
@@ -183,9 +189,9 @@ export function useListUrl({
         }),
       // A drawer's or tab's param isn't a filter; dropping it would close that panel.
       reset: () => {
-        const next = new URLSearchParams(searchParamsString);
-        for (const key of [...reservedKeys, ...filterKeys]) next.delete(key);
-        navigate(next.toString(), historyMode);
+        const nextSearchParams = new URLSearchParams(searchParamsString);
+        for (const key of [...reservedKeys, ...filterKeys]) nextSearchParams.delete(key);
+        navigate(nextSearchParams.toString(), historyMode);
       },
     };
   }, [

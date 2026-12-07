@@ -31,8 +31,8 @@ export function getFirstSearchParam(
 export function formatSearchParamsQuery(searchParams: SearchParamsRecord): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(searchParams)) {
-    for (const each of Array.isArray(value) ? value : [value]) {
-      if (each !== undefined) query.append(key, each);
+    for (const singleValue of Array.isArray(value) ? value : [value]) {
+      if (singleValue !== undefined) query.append(key, singleValue);
     }
   }
   const queryString = query.toString();

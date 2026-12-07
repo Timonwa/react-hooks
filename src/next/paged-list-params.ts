@@ -5,13 +5,14 @@
  */
 
 import {
-  type ListParamConfig,
+  type ListFilters,
+  type ListParamDefaults,
+  type ListParamOptions,
   type ListSortOrder,
-  type ResolvedListParamConfig,
   readFilters,
   readLimit,
   readSortOrder,
-  resolveListParamConfig,
+  resolveListParamDefaults,
   type SearchParamsInput,
   serializeQuery,
   toUrlSearchParams,
@@ -26,14 +27,14 @@ export const PAGED_LIST_RESERVED_KEYS = [
 ] as const;
 
 // No default sort: another team's API may not take one, so none is sent unless set.
-export const DEFAULT_PAGED_LIST_CONFIG: ResolvedListParamConfig = {
+export const DEFAULT_PAGED_LIST_CONFIG: ListParamDefaults = {
   defaultLimit: 10,
   maxLimit: 100,
   defaultSortBy: "",
   defaultSortOrder: "desc",
 };
 
-export type PagedListParams = {
+export type PagedListParams<TFilterKey extends string = string> = {
   /** 1-based. */
   page: number;
   limit: number;
@@ -41,24 +42,25 @@ export type PagedListParams = {
   sortBy: string;
   sortOrder: ListSortOrder;
   search: string;
-  filters: Record<string, string>;
+  filters: ListFilters<TFilterKey>;
 };
 
 /** Maps list state to the API's own param names, such as skip/take. */
-export type PagedListQueryMapper = (
-  params: PagedListParams,
+export type PagedListQueryMapper<TFilterKey extends string = string> = (
+  params: PagedListParams<TFilterKey>,
 ) => Record<string, string | number | undefined>;
 
 /**
  * Reads page-numbered list state from URL search params: reserved keys with
- * defaults and validation applied, and only the filters named in `filterKeys`.
+ * defaults and validation applied, and only the filters named in `filterKeys`,
+ * with `filterDefaults` filled in and the no-filter value dropped.
  * @example parsePagedListSearchParams(new URLSearchParams("page=3&status=live"), { filterKeys: ["status"] })
  */
-export function parsePagedListSearchParams(
+export function parsePagedListSearchParams<TFilterKey extends string = string>(
   searchParams: URLSearchParams,
-  config: ListParamConfig = {},
-): PagedListParams {
-  const resolved = resolveListParamConfig(config, DEFAULT_PAGED_LIST_CONFIG);
+  options: ListParamOptions<TFilterKey> = {},
+): PagedListParams<TFilterKey> {
+  const resolved = resolveListParamDefaults(options, DEFAULT_PAGED_LIST_CONFIG);
   const rawPage = Number(searchParams.get("page"));
   return {
     page: Number.isInteger(rawPage) && rawPage > 1 ? rawPage : 1,
@@ -66,7 +68,12 @@ export function parsePagedListSearchParams(
     sortBy: searchParams.get("sortBy") || resolved.defaultSortBy,
     sortOrder: readSortOrder(searchParams.get("sortOrder"), resolved.defaultSortOrder),
     search: searchParams.get("search") ?? "",
-    filters: readFilters(searchParams, config.filterKeys, PAGED_LIST_RESERVED_KEYS),
+    // Only `filterKeys` are read, so every key is a TFilterKey.
+    filters: readFilters(
+      searchParams,
+      options,
+      PAGED_LIST_RESERVED_KEYS,
+    ) as ListFilters<TFilterKey>,
   };
 }
 
@@ -75,30 +82,34 @@ export function parsePagedListSearchParams(
  * as `usePagedListParams` reads it on the client.
  * @example const params = await parsePagedListParams(searchParams, { defaultLimit: 20 });
  */
-export async function parsePagedListParams(
+export async function parsePagedListParams<TFilterKey extends string = string>(
   searchParams: SearchParamsInput,
-  config: ListParamConfig = {},
-): Promise<PagedListParams> {
-  return parsePagedListSearchParams(await toUrlSearchParams(searchParams), config);
+  options: ListParamOptions<TFilterKey> = {},
+): Promise<PagedListParams<TFilterKey>> {
+  return parsePagedListSearchParams(await toUrlSearchParams(searchParams), options);
 }
 
-const defaultQueryMapper: PagedListQueryMapper = (params) => ({
-  page: params.page,
-  limit: params.limit,
-  sortBy: params.sortBy,
-  sortOrder: params.sortBy ? params.sortOrder : undefined,
-  search: params.search,
-  ...params.filters,
-});
+function mapToDefaultQuery<TFilterKey extends string>(
+  params: PagedListParams<TFilterKey>,
+): Record<string, string | number | undefined> {
+  return {
+    page: params.page,
+    limit: params.limit,
+    sortBy: params.sortBy,
+    sortOrder: params.sortBy ? params.sortOrder : undefined,
+    search: params.search,
+    ...params.filters,
+  };
+}
 
 /**
  * The query string to send the API. Sends `page` and `limit` by default; pass
  * `toQuery` for an API with its own names.
- * @example buildPagedListQueryString(params, (p) => ({ skip: (p.page - 1) * p.limit, take: p.limit, search: p.search, ...p.filters }))
+ * @example buildPagedListQueryString(params, (params) => ({ skip: (params.page - 1) * params.limit, take: params.limit, search: params.search, ...params.filters }))
  */
-export function buildPagedListQueryString(
-  params: PagedListParams,
-  toQuery: PagedListQueryMapper = defaultQueryMapper,
+export function buildPagedListQueryString<TFilterKey extends string = string>(
+  params: PagedListParams<TFilterKey>,
+  toQuery: PagedListQueryMapper<TFilterKey> = mapToDefaultQuery,
 ): string {
   return serializeQuery(toQuery(params));
 }

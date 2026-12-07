@@ -7,35 +7,47 @@
 // bundlers still statically replace `process.env.NODE_ENV`.
 declare const process: { env: { NODE_ENV?: string } } | undefined;
 
-export type ErrorBoundaryDetail = {
-  /** The text to show, or undefined when there's nothing safe to show. */
-  value: string | undefined;
-  /** True when `value` is the error itself; false when it's a digest that only points at one. */
-  isMessage: boolean;
-};
+/**
+ * `message`: the error's own text, to show as-is. `digest`: an id that only
+ * points at the error in the server's logs. `none`: nothing safe to show.
+ */
+export type ErrorBoundaryDetail =
+  | { kind: "message" | "digest"; text: string }
+  | { kind: "none" };
+
+function readTextProperty(error: unknown, property: "message" | "digest"): string {
+  if (typeof error !== "object" || error === null || !(property in error)) return "";
+  const value: unknown = Reflect.get(error, property);
+  return typeof value === "string" ? value.trim() : "";
+}
 
 /**
- * The one detail worth showing in an error boundary. Next passes the real
- * `message` in development but replaces it with a `digest` in production,
- * because a message can carry a path, a URL or a token. So in development the
- * message is the answer, and in production the digest is the only thing a
- * person can quote that the server's logs also contain.
+ * The one detail worth showing in an error boundary. Takes the boundary's
+ * `error` prop as it arrives: Next passes a thrown non-`Error` as-is.
  *
- * Reads `NODE_ENV`, not a deploy tier: it's about how Next serialised the
+ * - A Server Component's error has its real message only in development; in
+ *   production Next replaces it and adds a `digest`, the one thing a person can
+ *   quote that the server's logs also contain.
+ * - A Client Component's error has no digest and keeps its own message, which
+ *   is shown only in development: in production it may be a raw technical
+ *   message, and no server log matches it.
+ *
+ * Reads `NODE_ENV`, not a deploy tier: it's about how Next serialized the
  * error, which follows the build's mode.
  *
  * @example
  * const detail = getErrorBoundaryDetail(error);
- * {detail.value && (detail.isMessage ? <pre>{detail.value}</pre> : <p>Reference: <code>{detail.value}</code></p>)}
+ * {detail.kind === "message" && <pre>{detail.text}</pre>}
+ * {detail.kind === "digest" && <p>Reference: <code>{detail.text}</code></p>}
  */
-export function getErrorBoundaryDetail(
-  error: Error & { digest?: string },
-): ErrorBoundaryDetail {
+export function getErrorBoundaryDetail(error: unknown): ErrorBoundaryDetail {
   const isDevelopment =
     typeof process !== "undefined" && process.env.NODE_ENV === "development";
-  // A thrown non-Error can arrive without a message.
-  const message = isDevelopment ? (error.message ?? "").trim() : "";
-  return message
-    ? { value: message, isMessage: true }
-    : { value: error.digest || undefined, isMessage: false };
+  if (isDevelopment) {
+    const message =
+      typeof error === "string" ? error.trim() : readTextProperty(error, "message");
+    if (message) return { kind: "message", text: message };
+  }
+  const digest = readTextProperty(error, "digest");
+  return digest ? { kind: "digest", text: digest } : { kind: "none" };
 }

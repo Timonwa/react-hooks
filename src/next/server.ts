@@ -13,12 +13,15 @@ export {
   FILTER_VALUE_SEPARATOR,
   getFilterValues,
   getListPageRange,
+  type ListFilters,
   type ListPageRange,
-  type ListParamConfig,
+  type ListPageRangeCounts,
+  type ListParamDefaults,
+  type ListParamOptions,
   type ListSortOrder,
+  markSortableColumns,
   NO_FILTER_VALUE,
   type SearchParamsInput,
-  withSortableColumns,
 } from "./list-params.js";
 export {
   buildPagedListQueryString,

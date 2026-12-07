@@ -5,13 +5,14 @@
  */
 
 import {
-  type ListParamConfig,
+  type ListFilters,
+  type ListParamDefaults,
+  type ListParamOptions,
   type ListSortOrder,
-  type ResolvedListParamConfig,
   readFilters,
   readLimit,
   readSortOrder,
-  resolveListParamConfig,
+  resolveListParamDefaults,
   type SearchParamsInput,
   serializeQuery,
   toUrlSearchParams,
@@ -31,27 +32,27 @@ export const CURSOR_LIST_RESERVED_KEYS = [
 export const CURSOR_DIRECTIONS = ["forward", "back", "last"] as const;
 export type CursorDirection = (typeof CURSOR_DIRECTIONS)[number];
 
-export const DEFAULT_CURSOR_LIST_CONFIG: ResolvedListParamConfig = {
+export const DEFAULT_CURSOR_LIST_CONFIG: ListParamDefaults = {
   defaultLimit: 10,
   maxLimit: 50,
   defaultSortBy: "createdAt",
   defaultSortOrder: "desc",
 };
 
-export type CursorListParams = {
+export type CursorListParams<TFilterKey extends string = string> = {
   limit: number;
   sortBy: string;
   sortOrder: ListSortOrder;
   search: string;
   /** Opaque cursor token from a prior response. */
   cursor: string;
-  /** `""` on the first page. */
-  dir: CursorDirection | "";
+  /** Which way the cursor moved; `""` on the first page. Read from the URL's `dir` param. */
+  direction: CursorDirection | "";
   /** 1-based page the cursor landed on — display only; the API pages by cursor. */
   page: number;
   /** The total the first page reported, carried so later pages needn't count again. */
   total?: number;
-  filters: Record<string, string>;
+  filters: ListFilters<TFilterKey>;
 };
 
 function isCursorDirection(value: string): value is CursorDirection {
@@ -60,14 +61,15 @@ function isCursorDirection(value: string): value is CursorDirection {
 
 /**
  * Reads cursor list state from URL search params: reserved keys with defaults
- * and validation applied, and only the filters named in `filterKeys`.
+ * and validation applied, and only the filters named in `filterKeys`, with
+ * `filterDefaults` filled in and the no-filter value dropped.
  * @example parseCursorListSearchParams(new URLSearchParams("status=live"), { filterKeys: ["status"] })
  */
-export function parseCursorListSearchParams(
+export function parseCursorListSearchParams<TFilterKey extends string = string>(
   searchParams: URLSearchParams,
-  config: ListParamConfig = {},
-): CursorListParams {
-  const resolved = resolveListParamConfig(config, DEFAULT_CURSOR_LIST_CONFIG);
+  options: ListParamOptions<TFilterKey> = {},
+): CursorListParams<TFilterKey> {
+  const resolved = resolveListParamDefaults(options, DEFAULT_CURSOR_LIST_CONFIG);
   const rawDir = searchParams.get("dir") ?? "";
   const dir = isCursorDirection(rawDir) ? rawDir : "";
   const rawPage = Number(searchParams.get("page"));
@@ -82,10 +84,15 @@ export function parseCursorListSearchParams(
     sortOrder: readSortOrder(searchParams.get("sortOrder"), resolved.defaultSortOrder),
     search: searchParams.get("search") ?? "",
     cursor: searchParams.get("cursor") ?? "",
-    dir,
+    direction: dir,
     page,
     ...(dir !== "" && Number.isInteger(total) && total >= 0 ? { total } : {}),
-    filters: readFilters(searchParams, config.filterKeys, CURSOR_LIST_RESERVED_KEYS),
+    // Only `filterKeys` are read, so every key is a TFilterKey.
+    filters: readFilters(
+      searchParams,
+      options,
+      CURSOR_LIST_RESERVED_KEYS,
+    ) as ListFilters<TFilterKey>,
   };
 }
 
@@ -94,11 +101,11 @@ export function parseCursorListSearchParams(
  * `useCursorListParams` reads it on the client.
  * @example const params = await parseCursorListParams(searchParams, { filterKeys: ["status"] });
  */
-export async function parseCursorListParams(
+export async function parseCursorListParams<TFilterKey extends string = string>(
   searchParams: SearchParamsInput,
-  config: ListParamConfig = {},
-): Promise<CursorListParams> {
-  return parseCursorListSearchParams(await toUrlSearchParams(searchParams), config);
+  options: ListParamOptions<TFilterKey> = {},
+): Promise<CursorListParams<TFilterKey>> {
+  return parseCursorListSearchParams(await toUrlSearchParams(searchParams), options);
 }
 
 /**
@@ -106,14 +113,16 @@ export async function parseCursorListParams(
  * omitted, filters appended. The display `page` is left out.
  * @example buildCursorListQueryString(params) // "limit=10&sortBy=createdAt&sortOrder=desc&status=live"
  */
-export function buildCursorListQueryString(params: CursorListParams): string {
+export function buildCursorListQueryString<TFilterKey extends string = string>(
+  params: CursorListParams<TFilterKey>,
+): string {
   return serializeQuery({
     limit: params.limit,
     sortBy: params.sortBy,
     sortOrder: params.sortOrder,
     search: params.search,
     cursor: params.cursor,
-    dir: params.dir,
+    dir: params.direction,
     total: params.total,
     ...params.filters,
   });

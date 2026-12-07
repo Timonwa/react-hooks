@@ -6,13 +6,13 @@
  * it returns state and handlers, and the UI draws them.
  *
  * @param list - The result of `useCursorListParams` or `usePagedListParams`
- * @param config - What the API reported (`totalRows`, cursors) and which controls the table offers
- * @returns `{ search, filters, activeFilters, sort, pagination, range, status, isFiltered, isDirty, busy, clearFilters, reset }`
+ * @param options - What the API reported (`rowCount`, cursors) and which controls the table offers
+ * @returns `{ search, filters, activeFilters, sort, pagination, range, status, isFiltered, isDirty, isPending, clearFilters, reset }`
  *
  * @example
  * const list = usePagedListParams({ filterKeys: ["status"] });
  * const controls = useListControls(list, {
- *   totalRows: data.total,
+ *   rowCount: data.total,
  *   search: { label: "Search users" },
  *   filters: [{ key: "status", label: "Status", multiple: true, options: STATUS_OPTIONS }],
  *   sortOptions: [{ value: "name", label: "Name" }],
@@ -21,13 +21,15 @@
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { getFilterValues, getListPageRange, type ListPageRange } from "./list-params.js";
-import type { useCursorListParams } from "./use-cursor-list-params.js";
-import type { usePagedListParams } from "./use-paged-list-params.js";
-
-type CursorList = ReturnType<typeof useCursorListParams>;
-type PagedList = ReturnType<typeof usePagedListParams>;
+import { useEffect, useMemo, useState } from "react";
+import {
+  getFilterValues,
+  getListPageRange,
+  type ListPageRange,
+  type ListSortOrder,
+} from "./list-params.js";
+import type { UseCursorListParamsResult } from "./use-cursor-list-params.js";
+import type { UsePagedListParamsResult } from "./use-paged-list-params.js";
 
 export type ListControlsOption = {
   value: string;
@@ -36,9 +38,9 @@ export type ListControlsOption = {
   count?: number;
 };
 
-export type ListControlsFilterConfig = {
+export type ListControlsFilterOptions<TFilterKey extends string = string> = {
   /** The URL key and API param; must be in the list's `filterKeys`. */
-  key: string;
+  key: TFilterKey;
   label: string;
   options: readonly ListControlsOption[];
   /** Several values at once (`?status=active,paused`). Default: one value. */
@@ -47,29 +49,33 @@ export type ListControlsFilterConfig = {
   allLabel?: string;
 };
 
-export type UseListControlsConfig = {
+export type ListControlsSearchOptions = {
+  /** The search box's accessible name: "Search users". */
+  label: string;
+  placeholder?: string;
+  /** The longest search the API takes; typing stops there. */
+  maxLength?: number;
+  /** `live` (default) searches as you type, after a pause; `submit` waits for Enter. */
+  mode?: "live" | "submit";
+  /** Live mode's pause before searching. Default: 300 ms. */
+  debounceMs?: number;
+};
+
+/** Cursor lists only: the cursors from the API's latest response. */
+export type ListControlsCursors = { next: string | null; previous: string | null };
+
+export type UseListControlsOptions<TFilterKey extends string = string> = {
   /** Every row the API matched, across all pages. */
-  totalRows: number;
+  rowCount: number;
   /** The page size the API actually used, when it ignores the one asked for. */
-  pageSize?: number;
-  search?: {
-    /** The search box's accessible name: "Search users". */
-    label: string;
-    placeholder?: string;
-    /** The longest search the API takes; typing stops there. */
-    maxLength?: number;
-    /** `live` (default) searches as you type, after a pause; `submit` waits for Enter. */
-    mode?: "live" | "submit";
-    /** Live mode's pause before searching. Default: 300 ms. */
-    debounceMs?: number;
-  };
-  filters?: readonly ListControlsFilterConfig[];
+  apiPageSize?: number;
+  search?: ListControlsSearchOptions;
+  filters?: readonly ListControlsFilterOptions<TFilterKey>[];
   /** The fields the API can sort by. Leave out for a list that can't be sorted. */
   sortOptions?: readonly ListControlsOption[];
   /** Page sizes to offer, such as `[10, 25, 50]`. */
-  rowsPerPageOptions?: readonly number[];
-  /** Cursor lists only: the cursors from the API's latest response. */
-  cursors?: { next: string | null; previous: string | null };
+  pageSizeOptions?: readonly number[];
+  cursors?: ListControlsCursors;
 };
 
 export type ListControlsSearch = {
@@ -84,8 +90,8 @@ export type ListControlsSearch = {
   maxLength?: number;
 };
 
-export type ListControlsSingleFilter = {
-  key: string;
+export type ListControlsSingleFilter<TFilterKey extends string = string> = {
+  key: TFilterKey;
   label: string;
   multiple: false;
   /** The "everything" choice first, then the configured options. */
@@ -94,8 +100,8 @@ export type ListControlsSingleFilter = {
   onChange: (value: string) => void;
 };
 
-export type ListControlsMultiFilter = {
-  key: string;
+export type ListControlsMultiFilter<TFilterKey extends string = string> = {
+  key: TFilterKey;
   label: string;
   multiple: true;
   options: ListControlsOption[];
@@ -105,11 +111,13 @@ export type ListControlsMultiFilter = {
   toggle: (value: string) => void;
 };
 
-export type ListControlsFilter = ListControlsSingleFilter | ListControlsMultiFilter;
+export type ListControlsFilter<TFilterKey extends string = string> =
+  | ListControlsSingleFilter<TFilterKey>
+  | ListControlsMultiFilter<TFilterKey>;
 
 /** One applied filter value, for a removable chip. */
-export type ListControlsActiveFilter = {
-  key: string;
+export type ListControlsActiveFilter<TFilterKey extends string = string> = {
+  key: TFilterKey;
   label: string;
   value: string;
   valueLabel: string;
@@ -117,9 +125,10 @@ export type ListControlsActiveFilter = {
 };
 
 export type ListControlsColumnSort = {
-  direction: "asc" | "desc" | null;
-  /** For the column header's `aria-sort`. */
-  ariaSort: "ascending" | "descending" | "none";
+  /** This column's sort order, or null when the list is sorted by another. */
+  sortOrder: ListSortOrder | null;
+  /** For the column header's `aria-sort`: undefined on the columns the list isn't sorted by. */
+  ariaSort: "ascending" | "descending" | undefined;
   /** Sorts by this column ascending, or flips it when it's already the sort. */
   toggle: () => void;
 };
@@ -127,36 +136,43 @@ export type ListControlsColumnSort = {
 export type ListControlsSort = {
   options: readonly ListControlsOption[];
   sortBy: string;
-  sortOrder: "asc" | "desc";
-  onChange: (sortBy: string, sortOrder: "asc" | "desc") => void;
+  sortOrder: ListSortOrder;
+  onChange: (sortBy: string, sortOrder: ListSortOrder) => void;
   getColumnSort: (columnId: string) => ListControlsColumnSort;
 };
 
-type PageSizeControls = {
-  rowsPerPage: number;
-  rowsPerPageOptions: readonly number[];
-  onRowsPerPageChange: (rowsPerPage: number) => void;
+export type ListControlsPageSize = {
+  pageSize: number;
+  pageSizeOptions: readonly number[];
+  onPageSizeChange: (pageSize: number) => void;
+};
+
+export type ListControlsPagedPagination = ListControlsPageSize & {
+  kind: "paged";
+  page: number;
+  pageCount: number;
+  onPageChange: (page: number) => void;
+};
+
+export type ListControlsCursorPagination = ListControlsPageSize & {
+  kind: "cursor";
+  /** The page reached, for display; cursor lists can't jump to a page by number. */
+  page: number;
+  pageCount: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  goToFirst: () => void;
+  goToPrevious: () => void;
+  goToNext: () => void;
+  goToLast: () => void;
 };
 
 export type ListControlsPagination =
-  | (PageSizeControls & {
-      kind: "pages";
-      page: number;
-      pageCount: number;
-      onPageChange: (page: number) => void;
-    })
-  | (PageSizeControls & {
-      kind: "cursor";
-      /** The page reached, for display; cursor lists can't jump to a page by number. */
-      page: number;
-      pageCount: number;
-      hasPrevious: boolean;
-      hasNext: boolean;
-      goToFirst: () => void;
-      goToPrevious: () => void;
-      goToNext: () => void;
-      goToLast: () => void;
-    });
+  | ListControlsPagedPagination
+  | ListControlsCursorPagination;
+
+/** The rows on screen, for a "11–20 of 41" line. */
+export type ListControlsRange = ListPageRange & { rowCount: number };
 
 /**
  * `loading` while the list re-renders with new params; `no-matches` when the
@@ -164,86 +180,126 @@ export type ListControlsPagination =
  */
 export type ListControlsStatus = "loading" | "results" | "no-matches" | "empty";
 
+export type UseListControlsResult<TFilterKey extends string = string> = {
+  /** Undefined unless `search` options are given. */
+  search: ListControlsSearch | undefined;
+  filters: ListControlsFilter<TFilterKey>[];
+  activeFilters: ListControlsActiveFilter<TFilterKey>[];
+  /** Undefined unless `sortOptions` are given. */
+  sort: ListControlsSort | undefined;
+  pagination: ListControlsPagination;
+  /** Null when the list is empty. */
+  range: ListControlsRange | null;
+  status: ListControlsStatus;
+  /** True when a search or a filter other than its default narrows the list. */
+  isFiltered: boolean;
+  isDirty: boolean;
+  isPending: boolean;
+  clearFilters: () => void;
+  reset: () => void;
+};
+
 const DEFAULT_DEBOUNCE_MS = 300;
 const DEFAULT_ALL_LABEL = "All";
+const NO_CURSORS: ListControlsCursors = { next: null, previous: null };
 
-function isPagedList(list: CursorList | PagedList): list is PagedList {
-  return "setPage" in list.actions;
-}
-
-export function useListControls(
-  list: CursorList | PagedList,
-  config: UseListControlsConfig,
-) {
+export function useListControls<TFilterKey extends string = string>(
+  list: UseCursorListParamsResult<TFilterKey> | UsePagedListParamsResult<TFilterKey>,
+  options: UseListControlsOptions<TFilterKey>,
+): UseListControlsResult<TFilterKey> {
   const { params, actions, filterSettings, isDirty, isPending } = list;
-  const { totalRows, search: searchConfig } = config;
-  const searchMode = searchConfig?.mode ?? "live";
-  const debounceMs = searchConfig?.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+  const {
+    rowCount,
+    apiPageSize,
+    search: searchOptions,
+    filters: filterOptions,
+    sortOptions,
+    pageSizeOptions,
+    cursors,
+  } = options;
+  const hasSearch = searchOptions !== undefined;
+  const searchMode = searchOptions?.mode ?? "live";
+  const debounceMs = searchOptions?.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+  const searchLabel = searchOptions?.label ?? "";
+  const searchPlaceholder = searchOptions?.placeholder;
+  const searchMaxLength = searchOptions?.maxLength;
 
   // The search box's draft. It resets when the URL's search changes from
   // elsewhere (Back, a reset), but not when the URL is only catching up with
   // a search this hook sent — that would drop letters typed in the meantime.
   const [draft, setDraft] = useState(params.search);
+  const [sentSearch, setSentSearch] = useState(params.search);
   const [seenSearch, setSeenSearch] = useState(params.search);
-  const lastSentRef = useRef(params.search);
   if (params.search !== seenSearch) {
     setSeenSearch(params.search);
-    if (params.search !== lastSentRef.current) setDraft(params.search);
+    if (params.search !== sentSearch) setDraft(params.search);
   }
 
   const { setSearch, submitSearch } = actions;
   useEffect(() => {
-    if (!searchConfig || searchMode !== "live" || draft === params.search) return;
+    if (!hasSearch || searchMode !== "live" || draft === params.search) return;
     const timer = setTimeout(() => {
-      lastSentRef.current = draft;
+      setSentSearch(draft);
       setSearch(draft);
     }, debounceMs);
     return () => clearTimeout(timer);
-  }, [searchConfig, searchMode, draft, params.search, debounceMs, setSearch]);
+  }, [hasSearch, searchMode, draft, params.search, debounceMs, setSearch]);
 
+  // Compared by content: callers pass these inline, a new identity every render.
+  const filterOptionsKey = JSON.stringify(filterOptions ?? null);
+  const sortOptionsKey = JSON.stringify(sortOptions ?? null);
+  const pageSizeOptionsKey = (pageSizeOptions ?? []).join(",");
+  const nextCursor = (cursors ?? NO_CURSORS).next;
+  const previousCursor = (cursors ?? NO_CURSORS).previous;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the *Key strings stand in for their arrays.
   return useMemo(() => {
     const { noFilterValue, filterDefaults } = filterSettings;
-    const pageSize = config.pageSize ?? params.limit;
-    const pageCount = Math.max(1, Math.ceil(totalRows / pageSize));
-
-    const search: ListControlsSearch | undefined = searchConfig && {
-      value: draft,
-      onChange: (value) =>
-        setDraft(searchConfig.maxLength ? value.slice(0, searchConfig.maxLength) : value),
-      onSubmit: () => {
-        lastSentRef.current = draft;
-        submitSearch(draft);
-      },
-      clear: () => {
-        setDraft("");
-        lastSentRef.current = "";
-        submitSearch("");
-      },
-      label: searchConfig.label,
-      placeholder: searchConfig.placeholder,
-      maxLength: searchConfig.maxLength,
+    const effectivePageSize = apiPageSize ?? params.limit;
+    const pageCount = Math.max(1, Math.ceil(rowCount / effectivePageSize));
+    const sendSearch = (value: string) => {
+      setSentSearch(value);
+      submitSearch(value);
     };
 
-    const filters: ListControlsFilter[] = [];
-    const activeFilters: ListControlsActiveFilter[] = [];
-    for (const filter of config.filters ?? []) {
-      const labelOf = (value: string) =>
+    const search: ListControlsSearch | undefined = hasSearch
+      ? {
+          value: draft,
+          onChange: (value) =>
+            setDraft(searchMaxLength ? value.slice(0, searchMaxLength) : value),
+          onSubmit: () => sendSearch(draft),
+          clear: () => {
+            setDraft("");
+            sendSearch("");
+          },
+          label: searchLabel,
+          placeholder: searchPlaceholder,
+          maxLength: searchMaxLength,
+        }
+      : undefined;
+
+    const filterValues: Readonly<Partial<Record<TFilterKey, string>>> = params.filters;
+    const filters: ListControlsFilter<TFilterKey>[] = [];
+    const activeFilters: ListControlsActiveFilter<TFilterKey>[] = [];
+    for (const filter of filterOptions ?? []) {
+      const getValueLabel = (value: string) =>
         filter.options.find((option) => option.value === value)?.label ?? value;
       if (filter.multiple) {
-        const values = getFilterValues(params.filters, filter.key);
-        const onChange = (next: string[]) => actions.setFilterValues(filter.key, next);
+        const values = getFilterValues(filterValues, filter.key);
+        const changeValues = (nextValues: string[]) =>
+          actions.setFilterValues(filter.key, nextValues);
+        const getValuesWithout = (removed: string) =>
+          values.filter((value) => value !== removed);
         filters.push({
           key: filter.key,
           label: filter.label,
           multiple: true,
           options: [...filter.options],
           values,
-          onChange,
+          onChange: changeValues,
           toggle: (value) =>
-            onChange(
-              values.includes(value)
-                ? values.filter((v) => v !== value)
-                : [...values, value],
+            changeValues(
+              values.includes(value) ? getValuesWithout(value) : [...values, value],
             ),
         });
         for (const value of values) {
@@ -251,13 +307,14 @@ export function useListControls(
             key: filter.key,
             label: filter.label,
             value,
-            valueLabel: labelOf(value),
-            remove: () => onChange(values.filter((v) => v !== value)),
+            valueLabel: getValueLabel(value),
+            remove: () => changeValues(getValuesWithout(value)),
           });
         }
       } else {
-        const fallback = filterDefaults[filter.key] ?? noFilterValue;
-        const value = params.filters[filter.key] ?? fallback;
+        const filterDefault = filterDefaults[filter.key] ?? noFilterValue;
+        // Parsing fills a filter's default in, so an absent value means "all".
+        const value = filterValues[filter.key] ?? noFilterValue;
         filters.push({
           key: filter.key,
           label: filter.label,
@@ -267,93 +324,85 @@ export function useListControls(
             ...filter.options,
           ],
           value,
-          onChange: (next) => actions.setFilter(filter.key, next),
+          onChange: (nextValue) => actions.setFilter(filter.key, nextValue),
         });
         // A chip only for a real narrowing — not "all", and not the filter's own default.
-        if (value !== noFilterValue && value !== fallback) {
+        if (value !== noFilterValue && value !== filterDefault) {
           activeFilters.push({
             key: filter.key,
             label: filter.label,
             value,
-            valueLabel: labelOf(value),
-            remove: () => actions.setFilter(filter.key, fallback),
+            valueLabel: getValueLabel(value),
+            remove: () => actions.setFilter(filter.key, filterDefault),
           });
         }
       }
     }
 
-    const sort: ListControlsSort | undefined = config.sortOptions && {
-      options: config.sortOptions,
+    const sort: ListControlsSort | undefined = sortOptions && {
+      options: sortOptions,
       sortBy: params.sortBy,
       sortOrder: params.sortOrder,
       onChange: (sortBy, sortOrder) => actions.setSort(sortBy, sortOrder),
       getColumnSort: (columnId) => {
-        const direction = params.sortBy === columnId ? params.sortOrder : null;
+        const sortOrder = params.sortBy === columnId ? params.sortOrder : null;
         return {
-          direction,
+          sortOrder,
           ariaSort:
-            direction === "asc"
+            sortOrder === "asc"
               ? "ascending"
-              : direction === "desc"
+              : sortOrder === "desc"
                 ? "descending"
-                : "none",
-          toggle: () => actions.setSort(columnId, direction === "asc" ? "desc" : "asc"),
+                : undefined,
+          toggle: () => actions.setSort(columnId, sortOrder === "asc" ? "desc" : "asc"),
         };
       },
     };
 
-    const pageSizeControls: PageSizeControls = {
-      rowsPerPage: params.limit,
-      rowsPerPageOptions: config.rowsPerPageOptions ?? [],
-      onRowsPerPageChange: (rowsPerPage) => actions.setLimit(rowsPerPage),
+    const pageSizeControls: ListControlsPageSize = {
+      pageSize: params.limit,
+      pageSizeOptions: pageSizeOptions ?? [],
+      onPageSizeChange: (pageSize) => actions.setLimit(pageSize),
     };
 
     let pagination: ListControlsPagination;
-    let rangeParams: { page: number; limit: number; dir?: string };
-    if (isPagedList(list)) {
-      const page = Math.min(list.params.page, pageCount);
-      rangeParams = { page, limit: pageSize };
+    let rangeParams: { page: number; limit: number; direction?: string };
+    if ("setPage" in actions) {
+      const page = Math.min(params.page, pageCount);
+      rangeParams = { page, limit: effectivePageSize };
       pagination = {
         ...pageSizeControls,
-        kind: "pages",
+        kind: "paged",
         page,
         pageCount,
-        onPageChange: (next) =>
-          list.actions.setPage(Math.min(Math.max(1, Math.trunc(next)), pageCount)),
+        onPageChange: (nextPage) =>
+          actions.setPage(Math.min(Math.max(1, Math.trunc(nextPage)), pageCount)),
       };
     } else {
-      const cursorActions = list.actions;
-      const cursors = config.cursors ?? { next: null, previous: null };
-      rangeParams = { page: list.params.page, limit: pageSize, dir: list.params.dir };
-      const page =
-        list.params.dir === "last" ? pageCount : Math.min(list.params.page, pageCount);
+      const direction = "direction" in params ? params.direction : "";
+      rangeParams = { page: params.page, limit: effectivePageSize, direction };
+      const page = direction === "last" ? pageCount : Math.min(params.page, pageCount);
       pagination = {
         ...pageSizeControls,
         kind: "cursor",
         page,
         pageCount,
-        hasPrevious: page > 1 && cursors.previous !== null,
-        hasNext: cursors.next !== null,
-        goToFirst: () => cursorActions.goToFirst(),
-        goToPrevious: () => cursorActions.goToPrevious(cursors.previous, totalRows),
-        goToNext: () => cursorActions.goToNext(cursors.next, totalRows),
-        goToLast: () => cursorActions.goToLast(totalRows),
+        hasPrevious: page > 1 && previousCursor !== null,
+        hasNext: nextCursor !== null,
+        goToFirst: () => actions.goToFirst(),
+        goToPrevious: () => actions.goToPrevious(previousCursor, rowCount),
+        goToNext: () => actions.goToNext(nextCursor, rowCount),
+        goToLast: () => actions.goToLast(rowCount),
       };
     }
 
-    const pageRange = getListPageRange(rangeParams, {
-      total: totalRows,
-      totalPages: pageCount,
-    });
-    const range: (ListPageRange & { total: number }) | null = pageRange && {
-      ...pageRange,
-      total: totalRows,
-    };
+    const pageRange = getListPageRange(rangeParams, { total: rowCount, pageCount });
+    const range: ListControlsRange | null = pageRange && { ...pageRange, rowCount };
 
     const isFiltered = params.search !== "" || activeFilters.length > 0;
     const status: ListControlsStatus = isPending
       ? "loading"
-      : totalRows > 0
+      : rowCount > 0
         ? "results"
         : isFiltered
           ? "no-matches"
@@ -369,32 +418,35 @@ export function useListControls(
       status,
       isFiltered,
       isDirty,
-      busy: isPending,
+      isPending,
       clearFilters: () => {
         setDraft("");
-        lastSentRef.current = "";
+        setSentSearch("");
         actions.clearFilters();
       },
       reset: () => {
         setDraft("");
-        lastSentRef.current = "";
+        setSentSearch("");
         actions.reset();
       },
     };
   }, [
-    list,
     params,
     actions,
     filterSettings,
     isDirty,
     isPending,
-    config.filters,
-    config.sortOptions,
-    config.pageSize,
-    config.rowsPerPageOptions,
-    config.cursors,
-    totalRows,
-    searchConfig,
+    rowCount,
+    apiPageSize,
+    filterOptionsKey,
+    sortOptionsKey,
+    pageSizeOptionsKey,
+    nextCursor,
+    previousCursor,
+    hasSearch,
+    searchLabel,
+    searchPlaceholder,
+    searchMaxLength,
     draft,
     submitSearch,
   ]);

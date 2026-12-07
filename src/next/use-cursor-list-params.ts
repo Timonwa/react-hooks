@@ -4,8 +4,8 @@
  * The Server Component reads the same params with `parseCursorListParams`
  * from `@timonwa/react-hooks/next/server`.
  *
- * @param config - Defaults, the filter keys this list owns, history mode, and an optional shared transition
- * @returns `{ params, actions, queryString, isDirty, isPending }`
+ * @param options - Defaults, the filter keys this list owns and their defaults, history mode, and an optional shared transition
+ * @returns `{ params, actions, queryString, isDirty, isPending, filterSettings }`
  *
  * @example
  * const { params, actions } = useCursorListParams({ filterKeys: ["status"] });
@@ -18,12 +18,19 @@ import { useMemo } from "react";
 import {
   buildCursorListQueryString,
   CURSOR_LIST_RESERVED_KEYS,
+  type CursorListParams,
   DEFAULT_CURSOR_LIST_CONFIG,
   parseCursorListSearchParams,
 } from "./cursor-list-params.js";
-import { type ListParamConfig, resolveListParamConfig } from "./list-params.js";
+import {
+  areFiltersEqual,
+  type ListParamOptions,
+  readFilters,
+  resolveListParamDefaults,
+} from "./list-params.js";
 import {
   type CommonListActions,
+  type ListFilterSettings,
   type ListUrlOptions,
   useListUrl,
 } from "./use-list-url.js";
@@ -31,22 +38,37 @@ import {
 // Anything that means "a different list" returns to page 1, which counts afresh.
 const FIRST_PAGE = { cursor: "", dir: "", page: "", total: "" };
 
-export type UseCursorListParamsConfig = ListParamConfig & ListUrlOptions;
+export type UseCursorListParamsOptions<TFilterKey extends string = string> =
+  ListParamOptions<TFilterKey> & ListUrlOptions<TFilterKey>;
 
-export type CursorListActions = CommonListActions & {
-  goToFirst(): void;
-  /** `total` is what the showing page reported, carried so the API needn't count again. */
-  goToLast(total?: number): void;
-  goToNext(cursor: string | null, total?: number): void;
-  goToPrevious(cursor: string | null, total?: number): void;
+export type CursorListActions<TFilterKey extends string = string> =
+  CommonListActions<TFilterKey> & {
+    goToFirst(): void;
+    /** `total` is what the showing page reported, carried so the API needn't count again. */
+    goToLast(total?: number): void;
+    goToNext(cursor: string | null, total?: number): void;
+    goToPrevious(cursor: string | null, total?: number): void;
+  };
+
+export type UseCursorListParamsResult<TFilterKey extends string = string> = {
+  params: CursorListParams<TFilterKey>;
+  actions: CursorListActions<TFilterKey>;
+  /** The query string to send the API, from `buildCursorListQueryString`. */
+  queryString: string;
+  /** True when anything but the page differs from the list's defaults. */
+  isDirty: boolean;
+  isPending: boolean;
+  filterSettings: ListFilterSettings<TFilterKey>;
 };
 
-export function useCursorListParams(config: UseCursorListParamsConfig = {}) {
-  const defaults = resolveListParamConfig(config, DEFAULT_CURSOR_LIST_CONFIG);
-  const filterKeys = config.filterKeys ?? [];
+export function useCursorListParams<TFilterKey extends string = string>(
+  options: UseCursorListParamsOptions<TFilterKey> = {},
+): UseCursorListParamsResult<TFilterKey> {
+  const defaults = resolveListParamDefaults(options, DEFAULT_CURSOR_LIST_CONFIG);
+  const { filterKeys = [], filterDefaults, noFilterValue } = options;
   const { searchParamsString, isPending, update, commonActions, filterSettings } =
     useListUrl({
-      options: config,
+      options,
       defaults,
       reservedKeys: CURSOR_LIST_RESERVED_KEYS,
       filterKeys,
@@ -54,24 +76,32 @@ export function useCursorListParams(config: UseCursorListParamsConfig = {}) {
     });
 
   const filterKeysKey = filterKeys.join(",");
+  const filterDefaultsKey = JSON.stringify(filterDefaults ?? {});
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key strings stand in for their objects.
-  const params = useMemo(
-    () =>
-      parseCursorListSearchParams(new URLSearchParams(searchParamsString), {
-        ...defaults,
-        filterKeys,
-      }),
+  const parseOptions: ListParamOptions<TFilterKey> = useMemo(
+    () => ({ ...defaults, filterKeys, filterDefaults, noFilterValue }),
     [
-      searchParamsString,
       defaults.defaultLimit,
       defaults.maxLimit,
       defaults.defaultSortBy,
       defaults.defaultSortOrder,
       filterKeysKey,
+      filterDefaultsKey,
+      noFilterValue,
     ],
   );
 
-  const actions: CursorListActions = useMemo(
+  const params = useMemo(
+    () =>
+      parseCursorListSearchParams(new URLSearchParams(searchParamsString), parseOptions),
+    [searchParamsString, parseOptions],
+  );
+  const defaultFilters = useMemo(
+    () => readFilters(new URLSearchParams(), parseOptions, CURSOR_LIST_RESERVED_KEYS),
+    [parseOptions],
+  );
+
+  const actions: CursorListActions<TFilterKey> = useMemo(
     () => ({
       ...commonActions,
       goToFirst: () => update(FIRST_PAGE),
@@ -101,7 +131,7 @@ export function useCursorListParams(config: UseCursorListParamsConfig = {}) {
     params.sortBy !== defaults.defaultSortBy ||
     params.sortOrder !== defaults.defaultSortOrder ||
     params.search !== "" ||
-    Object.keys(params.filters).length > 0;
+    !areFiltersEqual(params.filters, defaultFilters);
 
   return { params, actions, queryString, isDirty, isPending, filterSettings };
 }

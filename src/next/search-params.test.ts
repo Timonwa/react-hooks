@@ -6,11 +6,13 @@ import {
 } from "./server.js";
 
 describe("getFirstSearchParam", () => {
-  it("keeps a single value, the first of a repeated key, and undefined", () => {
-    expect(getFirstSearchParam("a")).toBe("a");
-    expect(getFirstSearchParam(["a", "b"])).toBe("a");
-    expect(getFirstSearchParam([])).toBeUndefined();
-    expect(getFirstSearchParam(undefined)).toBeUndefined();
+  it.each([
+    ["a single value", "a", "a"],
+    ["a repeated key's first value", ["a", "b"], "a"],
+    ["undefined for an empty list", [], undefined],
+    ["undefined for a missing param", undefined, undefined],
+  ])("returns %s", (_label, value, expected) => {
+    expect(getFirstSearchParam(value)).toBe(expected);
   });
 
   it("is what the server-side list parser uses for repeated keys", async () => {
@@ -26,8 +28,12 @@ describe("formatSearchParamsQuery", () => {
     );
   });
 
-  it("drops undefined values and returns an empty string when nothing is left", () => {
+  it("drops undefined values", () => {
+    expect(formatSearchParamsQuery({ q: undefined, page: "2" })).toBe("?page=2");
     expect(formatSearchParamsQuery({ q: undefined })).toBe("");
+  });
+
+  it("returns an empty string with no params", () => {
     expect(formatSearchParamsQuery({})).toBe("");
   });
 
