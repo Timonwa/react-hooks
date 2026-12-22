@@ -59,6 +59,13 @@ describe("usePagedListParams", () => {
     expect(getLastHref("push")).toBe("/users");
   });
 
+  it("goes to page 1 for a NaN page", () => {
+    setUrl("/users?page=3");
+    const { result } = renderHook(() => usePagedListParams());
+    act(() => result.current.actions.setPage(Number.NaN));
+    expect(getLastHref("push")).toBe("/users");
+  });
+
   it("returns to page 1 on a filter change", () => {
     setUrl("/users?page=5");
     const { result } = renderHook(() => usePagedListParams({ filterKeys: ["role"] }));

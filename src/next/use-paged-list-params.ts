@@ -106,7 +106,8 @@ export function usePagedListParams<TFilterKey extends string = string>(
   const actions: PagedListActions<TFilterKey> = useMemo(
     () => ({
       ...commonActions,
-      setPage: (page) => update({ page: Math.max(1, Math.trunc(page)) }),
+      // NaN (an empty number field) means the first page, not a broken URL.
+      setPage: (page) => update({ page: Math.max(1, Math.trunc(page) || 1) }),
     }),
     [commonActions, update],
   );

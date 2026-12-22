@@ -65,8 +65,10 @@ export type ListControlsSearchOptions = {
 export type ListControlsCursors = { next: string | null; previous: string | null };
 
 export type UseListControlsOptions<TFilterKey extends string = string> = {
-  /** Every row the API matched, across all pages. */
-  rowCount: number;
+  /** Every row the API matched, across all pages; null when the API doesn't count. */
+  rowCount: number | null;
+  /** Whether a further page exists, for a paged API that reports no total. */
+  hasNext?: boolean;
   /** The page size the API actually used, when it ignores the one asked for. */
   apiPageSize?: number;
   search?: ListControlsSearchOptions;
@@ -150,7 +152,9 @@ export type ListControlsPageSize = {
 export type ListControlsPagedPagination = ListControlsPageSize & {
   kind: "paged";
   page: number;
+  /** Without a total, the pages reached so far, plus one when `hasNext` says there's more. */
   pageCount: number;
+  isTotalKnown: boolean;
   onPageChange: (page: number) => void;
 };
 
@@ -158,7 +162,9 @@ export type ListControlsCursorPagination = ListControlsPageSize & {
   kind: "cursor";
   /** The page reached, for display; cursor lists can't jump to a page by number. */
   page: number;
+  /** Without a total, the pages reached so far, plus one when there's a next cursor. */
   pageCount: number;
+  isTotalKnown: boolean;
   hasPrevious: boolean;
   hasNext: boolean;
   goToFirst: () => void;
@@ -171,7 +177,7 @@ export type ListControlsPagination =
   | ListControlsPagedPagination
   | ListControlsCursorPagination;
 
-/** The rows on screen, for a "11–20 of 41" line. */
+/** The rows on screen, for a "11–20 of 41" line; null too when the total is unknown. */
 export type ListControlsRange = ListPageRange & { rowCount: number };
 
 /**
@@ -210,6 +216,7 @@ export function useListControls<TFilterKey extends string = string>(
   const { params, actions, filterSettings, isDirty, isPending } = list;
   const {
     rowCount,
+    hasNext: reportedHasNext,
     apiPageSize,
     search: searchOptions,
     filters: filterOptions,
@@ -256,7 +263,13 @@ export function useListControls<TFilterKey extends string = string>(
   return useMemo(() => {
     const { noFilterValue, filterDefaults } = filterSettings;
     const effectivePageSize = apiPageSize ?? params.limit;
-    const pageCount = Math.max(1, Math.ceil(rowCount / effectivePageSize));
+    // A cursor list carries the total its first page reported in the URL.
+    const totalRows = rowCount ?? ("total" in params ? params.total : undefined) ?? null;
+    const isTotalKnown = totalRows !== null;
+    const getPageCount = (hasNext: boolean) =>
+      isTotalKnown
+        ? Math.max(1, Math.ceil(totalRows / effectivePageSize))
+        : Math.max(1, params.page) + (hasNext ? 1 : 0);
     const sendSearch = (value: string) => {
       setSentSearch(value);
       submitSearch(value);
@@ -367,7 +380,10 @@ export function useListControls<TFilterKey extends string = string>(
 
     let pagination: ListControlsPagination;
     let rangeParams: { page: number; limit: number; direction?: string };
+    const total = totalRows ?? undefined;
+    let pageCount: number;
     if ("setPage" in actions) {
+      pageCount = getPageCount(reportedHasNext ?? false);
       const page = Math.min(params.page, pageCount);
       rangeParams = { page, limit: effectivePageSize };
       pagination = {
@@ -375,34 +391,50 @@ export function useListControls<TFilterKey extends string = string>(
         kind: "paged",
         page,
         pageCount,
+        isTotalKnown,
+        // A NaN page (an empty number field) goes to the first page.
         onPageChange: (nextPage) =>
-          actions.setPage(Math.min(Math.max(1, Math.trunc(nextPage)), pageCount)),
+          actions.setPage(Math.min(Math.max(1, Math.trunc(nextPage) || 1), pageCount)),
       };
     } else {
+      const hasNext = nextCursor !== null;
+      pageCount = getPageCount(hasNext);
       const direction = "direction" in params ? params.direction : "";
       rangeParams = { page: params.page, limit: effectivePageSize, direction };
-      const page = direction === "last" ? pageCount : Math.min(params.page, pageCount);
+      const isLast = direction === "last";
+      const page = isLast && isTotalKnown ? pageCount : Math.min(params.page, pageCount);
+      // Without a total, a "last" jump doesn't know its page number, but isn't the first.
+      const hasPrevious =
+        (page > 1 || (isLast && !isTotalKnown)) && previousCursor !== null;
       pagination = {
         ...pageSizeControls,
         kind: "cursor",
         page,
         pageCount,
-        hasPrevious: page > 1 && previousCursor !== null,
-        hasNext: nextCursor !== null,
+        isTotalKnown,
+        hasPrevious,
+        hasNext,
         goToFirst: () => actions.goToFirst(),
-        goToPrevious: () => actions.goToPrevious(previousCursor, rowCount),
-        goToNext: () => actions.goToNext(nextCursor, rowCount),
-        goToLast: () => actions.goToLast(rowCount),
+        goToPrevious: () => {
+          if (hasPrevious) actions.goToPrevious(previousCursor, total);
+        },
+        goToNext: () => {
+          if (hasNext) actions.goToNext(nextCursor, total);
+        },
+        goToLast: () => actions.goToLast(total),
       };
     }
 
-    const pageRange = getListPageRange(rangeParams, { total: rowCount, pageCount });
-    const range: ListControlsRange | null = pageRange && { ...pageRange, rowCount };
+    const pageRange = isTotalKnown
+      ? getListPageRange(rangeParams, { total: totalRows, pageCount })
+      : null;
+    const range: ListControlsRange | null =
+      pageRange && isTotalKnown ? { ...pageRange, rowCount: totalRows } : null;
 
     const isFiltered = params.search !== "" || activeFilters.length > 0;
     const status: ListControlsStatus = isPending
       ? "loading"
-      : rowCount > 0
+      : totalRows === null || totalRows > 0
         ? "results"
         : isFiltered
           ? "no-matches"
@@ -437,6 +469,7 @@ export function useListControls<TFilterKey extends string = string>(
     isDirty,
     isPending,
     rowCount,
+    reportedHasNext,
     apiPageSize,
     filterOptionsKey,
     sortOptionsKey,

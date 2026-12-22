@@ -23,15 +23,16 @@ function useListControls<TFilterKey extends string = string>(
 
 `UseListControlsOptions` holds what the API reported and which controls to build:
 
-| Option            | Type                                                 | Default            | What it does                                                                  |
-| ----------------- | ---------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------- |
-| `rowCount`        | `number`                                             | Required           | Every row the API matched, across all pages.                                  |
-| `apiPageSize`     | `number`                                             | The list's `limit` | The page size the API used, when it ignores the one asked for.                |
-| `search`          | `ListControlsSearchOptions`                          | None               | Builds a search box. Its fields are in the next table.                        |
-| `filters`         | `readonly ListControlsFilterOptions<TFilterKey>[]`   | `[]`               | Builds one filter control each. Their fields are in the table after that.     |
-| `sortOptions`     | `readonly { value: string; label: string }[]`        | None               | The fields the API can sort by. Leave it out for a list that can't be sorted. |
-| `pageSizeOptions` | `readonly number[]`                                  | `[]`               | The page sizes to offer, such as `[10, 25, 50]`.                              |
-| `cursors`         | `{ next: string \| null; previous: string \| null }` | Both `null`        | Cursor lists only: the cursors from the API's latest response.                |
+| Option            | Type                                                 | Default            | What it does                                                                    |
+| ----------------- | ---------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------- |
+| `rowCount`        | `number \| null`                                     | Required           | Every row the API matched, across all pages. `null` when the API doesn't count. |
+| `hasNext`         | `boolean`                                            | `false`            | Paged lists with no total: whether a further page exists.                       |
+| `apiPageSize`     | `number`                                             | The list's `limit` | The page size the API used, when it ignores the one asked for.                  |
+| `search`          | `ListControlsSearchOptions`                          | None               | Builds a search box. Its fields are in the next table.                          |
+| `filters`         | `readonly ListControlsFilterOptions<TFilterKey>[]`   | `[]`               | Builds one filter control each. Their fields are in the table after that.       |
+| `sortOptions`     | `readonly { value: string; label: string }[]`        | None               | The fields the API can sort by. Leave it out for a list that can't be sorted.   |
+| `pageSizeOptions` | `readonly number[]`                                  | `[]`               | The page sizes to offer, such as `[10, 25, 50]`.                                |
+| `cursors`         | `{ next: string \| null; previous: string \| null }` | Both `null`        | Cursor lists only: the cursors from the API's latest response.                  |
 
 `search` takes these fields:
 
@@ -57,20 +58,20 @@ Each entry in `filters` takes these fields:
 
 `UseListControlsResult` holds one part per control:
 
-| Field           | Type                                                | What it holds                                                                              |
-| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `search`        | `ListControlsSearch \| undefined`                   | The search box's state and handlers. Undefined without the `search` option.                |
-| `filters`       | `ListControlsFilter<TFilterKey>[]`                  | One entry per filter, single-choice or multi-choice.                                       |
-| `activeFilters` | `ListControlsActiveFilter<TFilterKey>[]`            | One entry per applied value, for a removable chip.                                         |
-| `sort`          | `ListControlsSort \| undefined`                     | The sort menu's state and column headers. Undefined without `sortOptions`.                 |
-| `pagination`    | `ListControlsPagination`                            | The pager's state and handlers, by model.                                                  |
-| `range`         | `ListControlsRange \| null`                         | The rows on screen, for a "Showing 11–20 of 41" line. `null` when there are no rows.       |
-| `status`        | `"loading" \| "results" \| "no-matches" \| "empty"` | Which state the list is in.                                                                |
-| `isFiltered`    | `boolean`                                           | Whether a search or an applied filter narrows the list.                                    |
-| `isDirty`       | `boolean`                                           | Whether anything but the page differs from the list's defaults.                            |
-| `isPending`     | `boolean`                                           | Whether a navigation is still rendering.                                                   |
-| `clearFilters`  | `() => void`                                        | Clears the search and returns every filter to its default, keeping the sort and page size. |
-| `reset`         | `() => void`                                        | Clears everything the list owns.                                                           |
+| Field           | Type                                                | What it holds                                                                                     |
+| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `search`        | `ListControlsSearch \| undefined`                   | The search box's state and handlers. Undefined without the `search` option.                       |
+| `filters`       | `ListControlsFilter<TFilterKey>[]`                  | One entry per filter, single-choice or multi-choice.                                              |
+| `activeFilters` | `ListControlsActiveFilter<TFilterKey>[]`            | One entry per applied value, for a removable chip.                                                |
+| `sort`          | `ListControlsSort \| undefined`                     | The sort menu's state and column headers. Undefined without `sortOptions`.                        |
+| `pagination`    | `ListControlsPagination`                            | The pager's state and handlers, by model.                                                         |
+| `range`         | `ListControlsRange \| null`                         | The rows on screen, for a "Showing 11–20 of 41" line. `null` when there are no rows, or no total. |
+| `status`        | `"loading" \| "results" \| "no-matches" \| "empty"` | Which state the list is in.                                                                       |
+| `isFiltered`    | `boolean`                                           | Whether a search or an applied filter narrows the list.                                           |
+| `isDirty`       | `boolean`                                           | Whether anything but the page differs from the list's defaults.                                   |
+| `isPending`     | `boolean`                                           | Whether a navigation is still rendering.                                                          |
+| `clearFilters`  | `() => void`                                        | Clears the search and returns every filter to its default, keeping the sort and page size.        |
+| `reset`         | `() => void`                                        | Clears everything the list owns.                                                                  |
 
 ## Search
 
@@ -108,21 +109,23 @@ For sortable column headers, `getColumnSort(columnId)` returns a `ListControlsCo
 
 `pagination` is a `ListControlsPagedPagination` or a `ListControlsCursorPagination`; check `kind` to tell them apart. Both have `pageSize`, `pageSizeOptions` and `onPageSizeChange(pageSize)`.
 
-| `kind`     | From                  | Also has                                                                                                                       |
-| ---------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `"paged"`  | `usePagedListParams`  | `page`, `pageCount` and `onPageChange(page)`, which keeps the page between 1 and `pageCount`.                                  |
-| `"cursor"` | `useCursorListParams` | `page` and `pageCount` for display, `hasPrevious`, `hasNext`, and `goToFirst()`, `goToPrevious()`, `goToNext()`, `goToLast()`. |
+| `kind`     | From                  | Also has                                                                                                                        |
+| ---------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `"paged"`  | `usePagedListParams`  | `page`, `pageCount` and `onPageChange(page)`, which keeps the page between 1 and `pageCount`, and sends a `NaN` page to page 1. |
+| `"cursor"` | `useCursorListParams` | `page` and `pageCount` for display, `hasPrevious`, `hasNext`, and `goToFirst()`, `goToPrevious()`, `goToNext()`, `goToLast()`.  |
 
-`pageCount` is `rowCount` divided by the page size, rounded up, and at least 1. The cursor actions use the `cursors` you passed and carry `rowCount` in the URL, so later pages needn't count again.
+Both have `isTotalKnown`, which is false when `rowCount` is `null` and no total is known. With a total, `pageCount` is the total divided by the page size, rounded up, and at least 1. Without one, `pageCount` is the current page, plus one when there's a next page: `hasNext` for a paged list, or a next cursor for a cursor list. So a numbered pager offers one page ahead at a time.
+
+The cursor actions use the `cursors` you passed and carry the total in the URL, so later pages needn't count again. With `rowCount` set to `null`, a cursor list uses the total the URL already carries. `goToPrevious()` does nothing when `hasPrevious` is false, and `goToNext()` does nothing when `hasNext` is false.
 
 ## Range and status
 
-`range` is a `ListControlsRange`: `page`, `from`, `to` and `rowCount`, or `null` when `rowCount` is 0.
+`range` is a `ListControlsRange`: `page`, `from`, `to` and `rowCount`, or `null` when the total is 0 or unknown.
 
 `status` tells the four states apart, so each gets its own message:
 
 - `loading`: the list is rendering with new params.
-- `results`: there are rows to show.
+- `results`: there are rows to show, or the API reported no total.
 - `no-matches`: a search or filter leaves nothing. Offer a way to clear the filters.
 - `empty`: there's nothing at all yet. Offer a way to add the first item.
 
