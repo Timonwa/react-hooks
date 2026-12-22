@@ -196,7 +196,7 @@ function usePagedListParams<TFilterKey extends string = string>(
 It returns the same fields as `useCursorListParams`, with two differences:
 
 - `params` is a `PagedListParams<TFilterKey>`: `page` (counting from 1), `limit`, `sortBy` (`""` when unsorted), `sortOrder`, `search` and `filters`.
-- `actions` adds `setPage(page)` to the shared actions. It goes to any page from 1 up, and page 1 leaves the URL. It doesn't know the page count, so stop at the last page yourself, or let `useListControls` do it.
+- `actions` adds `setPage(page)` to the shared actions. It goes to any page from 1 up, and page 1 leaves the URL. A `NaN` page, such as from an empty number field, goes to page 1. It doesn't know the page count, so stop at the last page yourself, or let `useListControls` do it.
 
 `queryString` sends `page`, `limit`, `search` and the filters, leaving out empty values. It sends `sortBy` and `sortOrder` only when a sort is set.
 

@@ -18,9 +18,13 @@ type ThemeScriptProps = {
   defaultTheme?: ThemeChoice;   // default: "system"
   attribute?: ThemeAttribute;   // default: "class"
   nonce?: string;
+  theme?: ThemeChoice;
 };
 
-type ThemeProviderProps = ThemeScriptProps & { children: ReactNode };
+type ThemeProviderProps = ThemeScriptProps & {
+  children: ReactNode;
+  onThemeChange?: (nextTheme: ThemeChoice) => void;
+};
 
 type UseThemeResult = {
   theme: ThemeChoice;
@@ -39,18 +43,25 @@ The provider works in any React app, whatever the framework or CSS library. It s
 | `defaultTheme` | `"system"` | The theme used until the user makes a choice                                                    |
 | `attribute`    | `"class"`  | Writes a `.dark` class, or a `data-theme="light"` or `data-theme="dark"` attribute, to `<html>` |
 | `nonce`        | none       | The page's CSP nonce, so a strict Content-Security-Policy lets the inline script run            |
+| `theme`        | none       | The choice, when you keep it yourself. localStorage is then neither read nor written            |
+
+`ThemeProvider` also takes `onThemeChange`, which it calls with every new choice, whether it's stored or controlled through `theme`.
 
 `useTheme()` returns three values, and throws when it's called outside a `<ThemeProvider>`:
 
 - `theme` is the user's choice: `"light"`, `"dark"` or `"system"`.
 - `resolvedTheme` is the theme applied: `"light"` or `"dark"`, with `"system"` resolved to one of them.
-- `setTheme(nextTheme)` stores and applies a new choice. When storage refuses the write, the page keeps the choice in memory.
+- `setTheme(nextTheme)` stores and applies a new choice, then calls `onThemeChange`. When storage refuses the write, the page keeps the choice in memory, per `storageKey`, until it reloads. That choice wins over the older value storage still holds, and it survives the provider remounting.
 
 On a page rendered only in the browser, `theme` and `resolvedTheme` are right from the first render. On the server and during hydration, they read as `defaultTheme`, with `"system"` resolved to `"light"`, and update right after. The inline script has already applied the real theme to `<html>` by then. So style the theme through CSS, and gate anything rendered from `resolvedTheme` on [`useIsClient`](../browser/use-is-client.md) on server-rendered pages.
 
 The provider renders `<ThemeScript>`, an inline script that applies the stored theme to `<html>` before the first paint. It escapes `<` in the values it inlines, so no prop can end the script early. Under a strict Content-Security-Policy, pass the page's nonce: `<ThemeProvider nonce={nonce}>`. A static page with no per-request nonce can allow the script by its hash instead. The hash covers the script's text, which changes with `storageKey`, `defaultTheme` and `attribute`, so recompute it when you change those or upgrade the package.
 
+Where the browser has no `matchMedia`, as in some older webviews, the script resolves `"system"` to light rather than leaving `<html>` untouched.
+
 Render `<ThemeScript>` yourself only when the provider mounts too late to beat the first paint, such as when it's lazy-loaded. Put it in `<head>` with the same `storageKey`, `defaultTheme` and `attribute` as the provider. Running both is safe, because both apply the same theme.
+
+To keep the choice yourself, such as in a cookie the server reads, pass `theme` and save each new choice in `onThemeChange`. The provider then leaves localStorage alone, and its inline script applies `theme` without reading storage, so the server-rendered page and the first paint agree. `"system"` still follows the operating system. Pass the same `theme` to a `<ThemeScript>` you render yourself.
 
 **Accessibility.** Give the theme control a visible label, such as a labeled `<select>` or a radio group, rather than an icon-only button. Check your color contrast in both themes.
 

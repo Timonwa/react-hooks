@@ -366,6 +366,37 @@ describe("useListControls", () => {
       expect(result.current.range).toMatchObject({ from: 21, to: 40 });
     });
 
+    it("counts the pages reached plus one while an API without a total has more", () => {
+      setUrl("/users?page=2");
+      const { result } = renderPaged({ rowCount: null, hasNext: true });
+      const pagination = getPagedPagination(result.current.pagination);
+      expect(pagination).toMatchObject({ page: 2, pageCount: 3, isTotalKnown: false });
+      expect(result.current.range).toBeNull();
+      expect(result.current.status).toBe("results");
+      act(() => pagination.onPageChange(9));
+      expect(getLastHref("push")).toBe("/users?page=3");
+    });
+
+    it("stays on the last page reached when an API without a total has no more", () => {
+      setUrl("/users?page=2");
+      const { result } = renderPaged({ rowCount: null, hasNext: false });
+      const pagination = getPagedPagination(result.current.pagination);
+      expect(pagination.pageCount).toBe(2);
+      act(() => pagination.onPageChange(3));
+      expect(getLastHref("push")).toBe("/users?page=2");
+    });
+
+    it("reports a known total", () => {
+      expect(renderPaged().result.current.pagination.isTotalKnown).toBe(true);
+    });
+
+    it("goes to the first page for a NaN page", () => {
+      setUrl("/users?page=3");
+      const { result } = renderPaged();
+      act(() => getPagedPagination(result.current.pagination).onPageChange(Number.NaN));
+      expect(getLastHref("push")).toBe("/users");
+    });
+
     it("changes the page size and returns to page 1", () => {
       setUrl("/users?page=3");
       const { result } = renderPaged({ pageSizeOptions: [10, 25] });
@@ -395,6 +426,54 @@ describe("useListControls", () => {
       expect(pagination.hasPrevious).toBe(true);
       act(() => pagination.goToPrevious());
       expect(getLastHref("push")).toBe("/users?cursor=c2&dir=back&page=2&total=45");
+    });
+
+    it("doesn't go back from the first page, even with a previous cursor", () => {
+      const { result } = renderCursor({ cursors: { next: "c2", previous: "c0" } });
+      const pagination = getCursorPagination(result.current.pagination);
+      expect(pagination.hasPrevious).toBe(false);
+      act(() => pagination.goToPrevious());
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("doesn't go forward without a next cursor", () => {
+      setUrl("/users?cursor=c4&dir=forward&page=5&total=45");
+      const { result } = renderCursor({ cursors: { next: null, previous: "c3" } });
+      const pagination = getCursorPagination(result.current.pagination);
+      expect(pagination.hasNext).toBe(false);
+      act(() => pagination.goToNext());
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("uses the total the URL carries when the API didn't count again", () => {
+      setUrl("/users?cursor=c3&dir=forward&page=3&total=45");
+      const { result } = renderCursor({
+        rowCount: null,
+        cursors: { next: "c4", previous: "c2" },
+      });
+      const pagination = getCursorPagination(result.current.pagination);
+      expect(pagination).toMatchObject({ pageCount: 5, isTotalKnown: true });
+      act(() => pagination.goToNext());
+      expect(getLastHref("push")).toBe("/users?cursor=c4&dir=forward&page=4&total=45");
+    });
+
+    it("counts the pages reached plus one for a next cursor when there's no total", () => {
+      setUrl("/users?cursor=c2&dir=forward&page=2");
+      const { result } = renderCursor({
+        rowCount: null,
+        cursors: { next: "c3", previous: "c1" },
+      });
+      const pagination = getCursorPagination(result.current.pagination);
+      expect(pagination).toMatchObject({
+        page: 2,
+        pageCount: 3,
+        isTotalKnown: false,
+        hasNext: true,
+        hasPrevious: true,
+      });
+      expect(result.current.range).toBeNull();
+      act(() => pagination.goToNext());
+      expect(getLastHref("push")).toBe("/users?cursor=c3&dir=forward&page=3");
     });
 
     it("jumps to the first page", () => {

@@ -138,6 +138,9 @@ export function useModalOverlay({
   useEffect(() => {
     if (!open) return;
     const opener = openerRef.current;
-    return () => opener?.focus();
+    // An opener removed while the overlay was open can't take focus back.
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
   }, [open]);
 }

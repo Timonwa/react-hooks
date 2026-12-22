@@ -39,15 +39,26 @@ export type ThemeScriptProps = {
   attribute?: ThemeAttribute;
   /** The page's CSP nonce, so a strict Content-Security-Policy lets the script run. */
   nonce?: string;
+  /**
+   * The choice, when you keep it yourself (a cookie, the user's account). Given,
+   * localStorage is neither read nor written; `"system"` still follows the OS.
+   */
+  theme?: ThemeChoice;
 };
 
 export type ThemeProviderProps = ThemeScriptProps & {
   children: ReactNode;
+  /** Called with every new choice, whether it's stored or controlled through `theme`. */
+  onThemeChange?: (nextTheme: ThemeChoice) => void;
 };
 
 const ThemeContext = createContext<UseThemeResult | undefined>(undefined);
 
 const PREFERS_DARK_QUERY = "(prefers-color-scheme: dark)";
+
+// Choices storage refused (full or blocked), per key, held at module level so
+// they survive a provider remount for the rest of the page's life.
+const unsavedChoices = new Map<string, ThemeChoice>();
 
 function isThemeChoice(value: unknown): value is ThemeChoice {
   return THEME_CHOICES.some((choice) => choice === value);
@@ -88,10 +99,15 @@ export function ThemeScript({
   defaultTheme = "system",
   attribute = "class",
   nonce,
+  theme,
 }: ThemeScriptProps) {
   // A serialized mirror of the provider's read and applyTheme — it must run
-  // before React loads, so it can't share their function objects.
-  const script = `(function(){try{var k=${toInlineScriptJson(storageKey)},a=${toInlineScriptJson(attribute)},d=${toInlineScriptJson(defaultTheme)};var s=null;try{s=localStorage.getItem(k)}catch(e){}var t=s==="light"||s==="dark"||s==="system"?s:d;var r=t==="system"?(matchMedia("${PREFERS_DARK_QUERY}").matches?"dark":"light"):t;var h=document.documentElement;h.style.colorScheme=r;if(a==="data-theme"){h.setAttribute("data-theme",r)}else if(r==="dark"){h.classList.add("dark")}}catch(e){}})();`;
+  // before React loads, so it can't share their function objects. A missing
+  // matchMedia (old webviews) resolves "system" to light instead of throwing.
+  const readStored = theme
+    ? ""
+    : `try{s=localStorage.getItem(${toInlineScriptJson(storageKey)})}catch(e){}`;
+  const script = `(function(){try{var a=${toInlineScriptJson(attribute)},d=${toInlineScriptJson(theme ?? defaultTheme)};var s=null;${readStored}var t=s==="light"||s==="dark"||s==="system"?s:d;var r=t==="system"?(window.matchMedia&&matchMedia("${PREFERS_DARK_QUERY}").matches?"dark":"light"):t;var h=document.documentElement;h.style.colorScheme=r;if(a==="data-theme"){h.setAttribute("data-theme",r)}else if(r==="dark"){h.classList.add("dark")}}catch(e){}})();`;
   // biome-ignore lint/security/noDangerouslySetInnerHtml: the script inlines only JSON with "<" escaped
   return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: script }} />;
 }
@@ -119,6 +135,9 @@ const subscribeToHydration = () => () => {};
  * Add `suppressHydrationWarning` to `<html>` (the script changes it before
  * React hydrates), and pass `nonce` under a strict Content-Security-Policy.
  *
+ * Pass `theme` and `onThemeChange` to keep the choice yourself, such as in a
+ * cookie the server reads; localStorage is then left alone.
+ *
  * @example
  * <ThemeProvider>{children}</ThemeProvider>
  */
@@ -128,25 +147,29 @@ export function ThemeProvider({
   defaultTheme = "system",
   attribute = "class",
   nonce,
+  theme: controlledTheme,
+  onThemeChange,
 }: ThemeProviderProps) {
-  // A choice storage refused (full or blocked), held for this page instead.
-  const unsavedChoiceRef = useRef<{ storageKey: string; choice: ThemeChoice } | null>(
-    null,
-  );
+  const onThemeChangeRef = useRef(onThemeChange);
+  useEffect(() => {
+    onThemeChangeRef.current = onThemeChange;
+  });
+  const isControlled = controlledTheme !== undefined;
 
   const subscribe = useCallback(
     (onChange: () => void) => subscribeToStorageItem("local", storageKey, onChange),
     [storageKey],
   );
   const getStoredChoice = useCallback((): ThemeChoice | null => {
-    const unsaved = unsavedChoiceRef.current;
-    if (unsaved?.storageKey === storageKey) return unsaved.choice;
+    // The unsaved choice wins: storage still holds the value it refused to replace.
+    const unsaved = unsavedChoices.get(storageKey);
+    if (unsaved) return unsaved;
     const stored = readStorageItem("local", storageKey);
     return isThemeChoice(stored) ? stored : null;
   }, [storageKey]);
   const storedChoice = useSyncExternalStore(subscribe, getStoredChoice, () => null);
 
-  const theme = storedChoice ?? defaultTheme;
+  const theme = controlledTheme ?? storedChoice ?? defaultTheme;
   const prefersDark = useMediaQuery(PREFERS_DARK_QUERY);
   const resolvedTheme: ResolvedTheme =
     theme === "system" ? (prefersDark ? "dark" : "light") : theme;
@@ -164,11 +187,15 @@ export function ThemeProvider({
 
   const setTheme = useCallback(
     (nextTheme: ThemeChoice) => {
-      unsavedChoiceRef.current = { storageKey, choice: nextTheme };
-      if (writeStorageItem("local", storageKey, nextTheme))
-        unsavedChoiceRef.current = null;
+      if (!isControlled) {
+        // Set before the write, which notifies readers synchronously.
+        unsavedChoices.set(storageKey, nextTheme);
+        if (writeStorageItem("local", storageKey, nextTheme))
+          unsavedChoices.delete(storageKey);
+      }
+      onThemeChangeRef.current?.(nextTheme);
     },
-    [storageKey],
+    [storageKey, isControlled],
   );
 
   // Memoized, so consumers re-render when the theme changes, not on every provider render.
@@ -184,6 +211,7 @@ export function ThemeProvider({
         defaultTheme={defaultTheme}
         attribute={attribute}
         nonce={nonce}
+        theme={controlledTheme}
       />
       {children}
     </ThemeContext.Provider>

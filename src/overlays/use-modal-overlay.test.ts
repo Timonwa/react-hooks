@@ -181,6 +181,14 @@ describe("useModalOverlay", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it("doesn't return focus to an opener removed while the overlay was open", () => {
+    const focus = vi.spyOn(opener, "focus");
+    const { unmount } = renderOpenOverlay();
+    opener.remove();
+    unmount();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it("falls back to the first tabbable without a [data-autofocus] target", () => {
     lastButton.removeAttribute("data-autofocus");
     renderOpenOverlay();

@@ -143,15 +143,130 @@ describe("ThemeProvider / useTheme", () => {
     expect(media.listeners.size).toBe(0);
   });
 
-  it("still applies the choice when persistence throws (best-effort storage)", () => {
+  // Unsaved choices live at module level, so each test that refuses a write
+  // takes its own key and can't leak into another in the shuffled run.
+  function refuseWrites() {
     vi.spyOn(storage, "setItem").mockImplementation(() => {
       throw new Error("quota exceeded");
     });
-    const { result } = renderHook(() => useTheme(), { wrapper: ThemeProvider });
+  }
+
+  it("still applies the choice when persistence throws (best-effort storage)", () => {
+    refuseWrites();
+    const { result } = renderHook(() => useTheme(), {
+      wrapper: ({ children }) => (
+        <ThemeProvider storageKey="refused-apply">{children}</ThemeProvider>
+      ),
+    });
 
     expect(() => act(() => result.current.setTheme("dark"))).not.toThrow();
     expect(result.current.resolvedTheme).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("prefers an unsaved choice over the older value storage still holds", () => {
+    storage.setItem("refused-older", "light");
+    refuseWrites();
+    const { result } = renderHook(() => useTheme(), {
+      wrapper: ({ children }) => (
+        <ThemeProvider storageKey="refused-older">{children}</ThemeProvider>
+      ),
+    });
+    act(() => result.current.setTheme("dark"));
+    expect(result.current.theme).toBe("dark");
+    expect(storage.getItem("refused-older")).toBe("light");
+  });
+
+  it("keeps an unsaved choice across a provider remount", () => {
+    refuseWrites();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ThemeProvider storageKey="refused-remount">{children}</ThemeProvider>
+    );
+    const first = renderHook(() => useTheme(), { wrapper });
+    act(() => first.result.current.setTheme("dark"));
+    first.unmount();
+
+    const second = renderHook(() => useTheme(), { wrapper });
+    expect(second.result.current.theme).toBe("dark");
+  });
+
+  it("keeps an unsaved choice per storage key", () => {
+    refuseWrites();
+    const refused = renderHook(() => useTheme(), {
+      wrapper: ({ children }) => (
+        <ThemeProvider storageKey="refused-per-key">{children}</ThemeProvider>
+      ),
+    });
+    act(() => refused.result.current.setTheme("dark"));
+    const other = renderHook(() => useTheme(), {
+      wrapper: ({ children }) => (
+        <ThemeProvider storageKey="refused-other-key">{children}</ThemeProvider>
+      ),
+    });
+    expect(other.result.current.theme).toBe("system");
+  });
+
+  it("drops the unsaved choice once storage accepts a write", () => {
+    const setItem = vi.spyOn(storage, "setItem").mockImplementation(() => {
+      throw new Error("quota exceeded");
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ThemeProvider storageKey="refused-then-saved">{children}</ThemeProvider>
+    );
+    const { result, unmount } = renderHook(() => useTheme(), { wrapper });
+    act(() => result.current.setTheme("dark"));
+    setItem.mockRestore();
+    act(() => result.current.setTheme("light"));
+    unmount();
+
+    // Another tab's write now shows, since nothing unsaved shadows it.
+    storage.setItem("refused-then-saved", "system");
+    const remounted = renderHook(() => useTheme(), { wrapper });
+    expect(remounted.result.current.theme).toBe("system");
+  });
+
+  it("calls onThemeChange with each new choice and still stores it", () => {
+    const onThemeChange = vi.fn();
+    const { result } = renderHook(() => useTheme(), {
+      wrapper: ({ children }) => (
+        <ThemeProvider onThemeChange={onThemeChange}>{children}</ThemeProvider>
+      ),
+    });
+    act(() => result.current.setTheme("dark"));
+    expect(onThemeChange).toHaveBeenCalledExactlyOnceWith("dark");
+    expect(storage.getItem("theme")).toBe("dark");
+  });
+
+  it("follows a controlled theme and leaves storage alone", () => {
+    storage.setItem("theme", "light");
+    const onThemeChange = vi.fn();
+    let controlled: "light" | "dark" | "system" = "dark";
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ThemeProvider theme={controlled} onThemeChange={onThemeChange}>
+        {children}
+      </ThemeProvider>
+    );
+    const { result, rerender } = renderHook(() => useTheme(), { wrapper });
+    expect(result.current.theme).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    act(() => result.current.setTheme("light"));
+    expect(onThemeChange).toHaveBeenCalledExactlyOnceWith("light");
+    expect(result.current.theme).toBe("dark");
+    expect(storage.getItem("theme")).toBe("light");
+
+    controlled = "light";
+    rerender();
+    expect(result.current.theme).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it('resolves a controlled "system" from the OS preference', () => {
+    mockMatchMedia(true);
+    const { result } = renderHook(() => useTheme(), {
+      wrapper: ({ children }) => <ThemeProvider theme="system">{children}</ThemeProvider>,
+    });
+    expect(result.current.resolvedTheme).toBe("dark");
   });
 
   it("falls back to system without throwing when storage reads throw", () => {
@@ -245,6 +360,28 @@ describe("ThemeScript", () => {
       throw new Error("storage disabled");
     });
     expect(() => runThemeScript(<ThemeScript defaultTheme="dark" />)).not.toThrow();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it('resolves "system" to light when matchMedia is missing, rather than applying nothing', () => {
+    vi.stubGlobal("matchMedia", undefined);
+    expect(() => runThemeScript(<ThemeScript attribute="data-theme" />)).not.toThrow();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.documentElement.style.colorScheme).toBe("light");
+  });
+
+  it("applies a server-known theme and ignores the stored one", () => {
+    storage.setItem("theme", "light");
+    const getItem = vi.spyOn(storage, "getItem");
+    runThemeScript(<ThemeScript theme="dark" />);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(getItem).not.toHaveBeenCalled();
+  });
+
+  it('resolves a server-known "system" from the OS preference', () => {
+    mockMatchMedia(true);
+    storage.setItem("theme", "light");
+    runThemeScript(<ThemeScript theme="system" />);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
