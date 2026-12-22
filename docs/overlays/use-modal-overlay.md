@@ -22,7 +22,7 @@ While `open` is true, the hook does five things:
 - **Focus moves in:** it goes to an element marked `data-autofocus`, else the first tabbable element, else the panel itself. When something in the panel already has focus, such as a field with `autoFocus`, focus stays there.
 - **Tab is trapped:** Tab and Shift+Tab cycle among the panel's visible tabbable elements. Elements that are hidden, inside a closed `<details>` or inert are skipped. With nothing tabbable, Tab focuses the panel.
 
-When `open` turns false, or the component unmounts, the hook undoes all of this. It moves focus back to the element that had focus before the overlay opened. It records that element before the panel's own `autoFocus` runs, so focus returns to the trigger rather than to a field inside the panel.
+When `open` turns false, or the component unmounts, the hook undoes all of this. It moves focus back to the element that had focus before the overlay opened. It records that element before the panel's own `autoFocus` runs, so focus returns to the trigger rather than to a field inside the panel. An opener that was removed from the page while the overlay was open gets no focus back.
 
 The panel's ancestors stay reachable and their siblings don't. Render your backdrop as an ancestor of the panel, not as its sibling, because an inert backdrop receives no clicks.
 
